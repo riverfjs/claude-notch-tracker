@@ -14,6 +14,10 @@ extension UsageProviderID {
     var usesTemplateMark: Bool {
         self == .codex || self == .opencodeGo
     }
+
+    var hasIconChoice: Bool {
+        self == .claude || self == .codex
+    }
 }
 
 @MainActor

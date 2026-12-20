@@ -618,6 +618,11 @@ final class AppModel {
     var iconClickSwitchesProvider: Bool { ProviderAvailability.available().count > 1 }
     func cycleAvatar() { setAvatar(avatarStyle.next) }
     func setAvatar(_ s: AvatarStyle) { avatarStyle = s; AvatarStyle.selected = s }
+    private(set) var codexIconStyle = CodexIconStyle(persisted: UserDefaults.standard.string(forKey: "codexIconStyle"))
+    func setCodexIconStyle(_ style: CodexIconStyle) {
+        codexIconStyle = style
+        UserDefaults.standard.set(style.rawValue, forKey: "codexIconStyle")
+    }
     func toggleAnimateIcon() {
         animateIcon.toggle()
         UserDefaults.standard.set(animateIcon, forKey: "animateIcon")
@@ -940,7 +945,7 @@ final class AppModel {
         return IslandLayout.settingsDropHeight(
             providerCount: UsageProviderID.allCases.count,
             showsTransparency: glassAppearance == .liquidGlass,
-            showsIcon: selectedProvider == .claude
+            showsIcon: selectedProvider.hasIconChoice
         )
     }
 

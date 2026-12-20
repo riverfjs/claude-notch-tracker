@@ -147,8 +147,10 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
   public holidays count as off-peak, as DeepSeek's pricing says.
 - **Clawd, the walking crab.** He quickens as you approach a limit and freezes when you're out.
   Prefer a mono crab or the Claude Spark? Pick your look under *Claude icon* in the settings.
-- **Codex, as in the Codex app.** Its outline turns half a turn at a time while the cursor blinks,
-  like the Codex app's new-chat icon. It turns faster as a limit nears and holds still at one.
+- **Codex, as in the Codex app.** The mark plays the Codex app's new-chat animations: Spin turns the
+  outline while the cursor blinks, Hello turns it a quarter at a time while the prompt flickers
+  through symbols like `=<` and `</>`. Pick one, or let it alternate at random, under *Codex
+  icon* in the settings. It speeds up as a limit nears and holds still at one.
 - **Hide in full screen.** An opt-in toggle tucks the island into the notch while a full-screen
   app owns the display, then slides it back on exit.
 - **Zero fuss.** It draws its own notch on non-notch Macs, updates itself, and keeps every option
@@ -167,7 +169,7 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
 | **Click** the refresh button, or press ⌘R while open | Fetch the provider now |
 | **Tap** the sessions block | Flip between today's sessions and all-time top projects |
 | **Click** the left icon | Cycle through your installed providers |
-| **Click** the gear in the open card | Provider, island look and transparency, meter mode, Claude icon, rotation, Animate icon, Cache countdown in pill, Hide in full screen, Launch at login, Pause tracking, DeepSeek API key, Check for updates, GitHub, Quit |
+| **Click** the gear in the open card | Provider, island look and transparency, meter mode, Claude or Codex icon, rotation, Animate icon, Cache countdown in pill, Hide in full screen, Launch at login, Pause tracking, DeepSeek API key, Check for updates, GitHub, Quit |
 
 ## Privacy
 

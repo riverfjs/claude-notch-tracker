@@ -227,6 +227,7 @@ struct ReadmeShots {
         model.setGlassTransparency(IslandTint.defaultTransparency)
         model.setUsageDisplayMode(.remaining)
         model.setAvatar(.clawd)
+        model.setCodexIconStyle(.spin)
         model.stageShowcase(try ShowcaseData.snapshots(now: Date()))
         model.stageShowcase(provider: .claude)
         return model

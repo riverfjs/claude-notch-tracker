@@ -93,17 +93,23 @@ ring palette) with a 35% black shadow of radius 1.2, which stays legible on ligh
 wallpapers. With Reduce Transparency they follow the system appearance without the shadow.
 
 The Codex mark is drawn from shapes instead of the bundled image, so its parts can move
-separately. It follows the loader animation of the Codex app's new-chat icon:
+separately. It plays the two animations of the Codex app's new-chat icon, each a 12 s loop at 60
+frames per second, and *Codex icon* on the settings page picks Spin, Hello or Random (the default,
+which picks one of the two for every loop, so the mark changes between loops without a jump):
 
 - The outline is the bundled mark's own geometry, six lobes of radius 6.105 (in its 24-unit box)
   centered on a circle of the same radius, stroked at 7.2% of the icon size so its outer edge
-  matches the filled mark.
-- The outline turns counter-clockwise half a turn every 3 s, eased with the curve
-  (0.75, 0, 0.25, 1), so it sweeps and then nearly rests. The six lobes make every half turn end on
-  the starting shape.
-- The chevron stays still and the cursor blinks like a terminal cursor, on and off for 1/3 s each.
-- A nearer limit shortens the half turn, down to 3 s / 2.2 at the limit. At a limit, while paused or
-  with Animate icon off, the mark rests with the cursor showing.
+  matches the filled mark. Six lobes make every half turn end on the starting shape.
+- Spin, the app's loader: the outline turns counter-clockwise half a turn every 3 s, eased with the
+  curve (0.75, 0, 0.25, 1), so it sweeps and then nearly rests. The chevron stays still and the
+  cursor blinks like a terminal cursor, on and off for 20 frames each.
+- Hello: the outline turns a quarter at a time (about 86° over 165 frames, then a 4° nudge over 30),
+  one full turn per loop. Four times per loop the prompt flickers through six symbol pairs for about
+  0.7 s (each held 6 to 9 frames), such as `=<`, `|<`, `^|`, `</>` and `>=`, then returns to the
+  blinking `>_`. The keyframes, easings and symbol placements are taken from the app's own
+  animation and kept as data in `CodexMarkMotion`.
+- A nearer limit runs the whole timeline faster, up to 2.2 times at the limit. At a limit, while
+  paused or with Animate icon off, the mark rests with the cursor showing.
 
 ## Header and Settings
 
@@ -111,7 +117,7 @@ separately. It follows the loader animation of the Codex app's new-chat icon:
   clear-glass buttons grouped in one `GlassEffectContainer`: refresh and settings. The buttons use
   interactive glass, so pressing them gets the system's own response, plus a slight scale.
 - The gear swaps the card's content for a settings page: provider choice, the island look
-  (variant, transparency, meter mode, Claude icon), behavior (rotation and the toggles), and the
+  (variant, transparency, meter mode, and the Claude or Codex icon for the provider on screen), behavior (rotation and the toggles), and the
   DeepSeek key, updates, repository and Quit. There is no right-click menu. Controls are the native
   segmented controls, switches and slider, tinted with the selected provider's accent (Claude coral
   for Claude). Every row has a fixed height, so the window height for the page is computed before

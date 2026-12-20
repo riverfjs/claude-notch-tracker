@@ -38,7 +38,7 @@ struct SettingsPage: View {
     @State private var launchAtLogin = LoginItem.isEnabled
 
     private var showsTransparency: Bool { model.glassAppearance == .liquidGlass }
-    private var showsIcon: Bool { model.selectedProvider == .claude }
+    private var showsIcon: Bool { model.selectedProvider.hasIconChoice }
 
     var body: some View {
         VStack(spacing: IslandLayout.sectionSpacing) {
@@ -70,10 +70,16 @@ struct SettingsPage: View {
                         model.setUsageDisplayMode($0)
                     }
                 }
-                if showsIcon {
+                if model.selectedProvider == .claude {
                     row("Claude icon") {
                         segmented(AvatarStyle.allCases, selection: model.avatarStyle, label: \.shortName) {
                             model.setAvatar($0)
+                        }
+                    }
+                } else if model.selectedProvider == .codex {
+                    row("Codex icon") {
+                        segmented(CodexIconStyle.allCases, selection: model.codexIconStyle, label: \.shortName) {
+                            model.setCodexIconStyle($0)
                         }
                     }
                 }
