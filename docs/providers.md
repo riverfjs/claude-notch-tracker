@@ -12,6 +12,31 @@ The Claude provider keeps the existing behavior:
 - computes local token, cost, and session totals from Claude Code logs;
 - shows 5-hour, 7-day, Fable, and projected cost metrics.
 
+When a Claude Code status line writes `~/.claude/notch-usage.json`, that file is the main source
+for the 5-hour, 7-day and Fable limits and their reset times, because it costs no request at all.
+Claude Code hands its own `rate_limits` to the status line command, and the script stores them:
+
+- `five_hour` and `seven_day`: `used_percentage` (0–100) and `resets_at` (Unix seconds);
+- `model_scoped`: Claude Code's per-model windows, `display_name`, `utilization` (0–100) and
+  `resets_at` (ISO 8601); the entry named Fable is the Fable weekly limit;
+- `updated_at` (Unix seconds), plus `rate_remaining` and `ctx_remaining` for older readers.
+
+A file updated in the last 180 s replaces the limits; credits and extra-usage spend still come from
+the last API reading. While the file stays fresh the API is called at most every 10 minutes (an
+attempt counts, whatever it returns), only for those extras. A manual refresh within 90 s of the
+last write reads the file and makes no request. Without the file, or once it goes stale, the API
+is polled every minute as before. An unreadable file becomes the provider's `problem`.
+
+Every failed read carries its reason: rate limited, offline, no sign-in found, an expired Claude
+Code login, or the HTTP status the server refused with. The reason becomes the manual refresh
+result and, once the limits are older than 150 s, the provider's `problem`.
+
+The Claude Code usage endpoint (`api.anthropic.com/api/oauth/usage`) answers 429 when it is called
+too often; a 60-second poll plus a manual refresh is enough to trigger it. On a 429 the provider
+stops calling it for 60 s, doubling on each further 429 up to 10 minutes (or longer if the server
+sends a longer `Retry-After`), keeps the last limits on screen, and resets the wait after the next
+success. A manual refresh during the wait reports the rate limit instead of calling again.
+
 ## Codex
 
 The Codex provider uses the official local `codex app-server` JSON-RPC interface:
@@ -115,15 +140,28 @@ Detection is file existence only, so it never prompts for the Keychain and never
 and it is cached briefly because the collapsed pill re-renders constantly.
 
 Clicking the island's icon cycles only detected providers, so the click can never land on a tool
-that isn't installed. Every provider stays listed in the right-click Provider submenu, with
-undetected ones marked, so the feature remains discoverable and can still be selected by hand.
+that isn't installed. Every provider stays listed on the settings page (the gear in the open card),
+with undetected ones marked, so the feature remains discoverable and can still be selected by hand.
 Claude is always offered: it falls back to the terminal feed and log estimates on its own.
 
 ## Refresh and Switching
 
-Click the left icon to cycle between Claude, Codex and Antigravity, or select a provider from the
-context menu. The selection is persisted. Only the active provider is polled, and switching
-triggers an immediate refresh.
+Click the left icon to cycle through the installed providers, or pick one on the settings page.
+The selection is persisted. Only the active provider is polled, so the others' readings age while
+they are off screen. Switching to a provider whose reading is older than 150 s, or whose last read
+failed, refreshes it through the refresh button (see
+[Refresh Feedback](island.md#refresh-feedback)); any other switch fetches in the background.
+
+Every provider snapshot keeps two messages apart:
+
+- `notice`: a fact about the account that a refresh will not change, such as "Spend limit
+  reached", "Balance too low for API calls", a sign-in or setup hint. It is shown as a line under
+  the cards.
+- `problem`: why the last read failed, such as "DeepSeek unreachable" or a Codex app-server
+  error. It turns the refresh button amber and becomes a refresh's failure reason; the card keeps
+  the last good numbers.
+
+A card with nothing to show displays the notice, then the problem.
 
 ## Security and Privacy Boundaries
 
@@ -153,8 +191,8 @@ asks for:
 GET https://api.deepseek.com/user/balance   (Authorization: Bearer <key>)
 ```
 
-- **The key** comes from `DEEPSEEK_API_KEY` in the app's environment, or from the right-click
-  menu's *DeepSeek API Key…*, which stores it as a generic password in the login Keychain. It is
+- **The key** comes from `DEEPSEEK_API_KEY` in the app's environment, or from *DeepSeek key…* on
+  the settings page, which stores it as a generic password in the login Keychain. It is
   read once per launch and sent nowhere but api.deepseek.com. The provider is offered only once a
   key exists, which `ProviderAvailability` learns from a flag rather than a Keychain read.
 - **The wallet** shown is the funded one: an account can hold a CNY and a USD wallet, usually
@@ -174,7 +212,7 @@ for the phase: green off-peak, amber at peak, red when the balance is too low fo
 
 ## Rotation
 
-*Rotate providers* in the right-click menu switches the island to the next available provider
+*Rotate* on the settings page switches the island to the next available provider
 every 10 s, 30 s or minute. While it is on, every available provider is polled in the
 background (normally only the one on screen is), so a switch never lands on a stale or empty
 card. Rotation holds while the card is open, and a provider picked by hand gets a full interval.

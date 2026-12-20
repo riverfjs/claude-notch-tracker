@@ -8,8 +8,10 @@ enum ClaudePaths {
 
     static func allLogFiles() -> [URL] {
         let fm = FileManager.default
-        guard let en = fm.enumerator(at: projectsDir,
-            includingPropertiesForKeys: nil) else { return [] }
+        guard let en = fm.enumerator(
+            at: projectsDir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]
+        ) else { return [] }
         return en.compactMap { $0 as? URL }.filter { $0.pathExtension == "jsonl" }
     }
 

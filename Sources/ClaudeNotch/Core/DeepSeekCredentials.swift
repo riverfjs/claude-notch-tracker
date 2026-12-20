@@ -1,9 +1,6 @@
 import Foundation
 import Security
 
-/// The DeepSeek API key: `DEEPSEEK_API_KEY` from the environment when the app was launched with
-/// one, else a generic-password item this app writes to the login Keychain from the right-click
-/// menu. It is only ever sent to api.deepseek.com.
 enum DeepSeekCredentials {
     static let service = "Claude Notch – DeepSeek API key"
     static let account = "api-key"

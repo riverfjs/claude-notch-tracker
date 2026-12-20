@@ -29,7 +29,7 @@
 	<key>SUPublicEDKey</key>
 	<string>XUeBWWV7DgbaF+3fa0q2BdlQTqIBIMuTPUItzU9CjbQ=</string>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
+	<false/>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
 </dict>

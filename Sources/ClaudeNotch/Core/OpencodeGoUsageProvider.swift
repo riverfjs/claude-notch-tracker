@@ -57,7 +57,7 @@ actor OpencodeGoUsageProvider {
             lastGood = snapshot
             return snapshot
         case .unavailable(let message):
-            return lastGood ?? .unavailable(.opencodeGo, message: message)
+            return lastGood ?? .unavailable(.opencodeGo, problem: message)
         }
     }
 

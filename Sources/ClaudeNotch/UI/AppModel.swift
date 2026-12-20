@@ -11,15 +11,42 @@ final class AppModel {
     /// The stored choice, or Claude. Note this is the *saved* preference: `start()` may show a
     /// different provider when the saved one isn't installed, without overwriting this, so the
     /// choice comes back if the tool is reinstalled.
-    private(set) var selectedProvider = UsageProviderID(
-        rawValue: UserDefaults.standard.string(forKey: "selectedProvider") ?? ""
-    ) ?? .claude
+    private(set) var selectedProvider: UsageProviderID = {
+        UsageProviderID(
+            rawValue: UserDefaults.standard.string(forKey: "selectedProvider") ?? ""
+        ) ?? .claude
+    }()
+    /// Active visual style for the notch island surface.
+    private(set) var glassAppearance = GlassAppearance(
+        persisted: UserDefaults.standard.string(forKey: "glassAppearance")
+    )
+    /// Whether meters show remaining (`% left`, default) or used percent.
+    private(set) var usageDisplayMode = UsageDisplayMode(
+        persisted: UserDefaults.standard.string(forKey: "usageDisplayMode")
+    )
+    private(set) var refreshStatus: RefreshStatus?
+    private(set) var glassTransparency: Double =
+        (UserDefaults.standard.object(forKey: "glassTransparency") as? Double) ?? IslandTint.defaultTransparency
+    var isShowingSettings = false
+    private(set) var claudeFetchError: ClaudeFetchError?
+    private(set) var statusFeedProblem: String?
+    private var statusFeed: ClaudeStatusFeed?
+    private var apiLimits: ClaudeLimits?
+    private var lastClaudeAPIAttempt: Date?
+    static let claudeAPIIntervalWithFeed: TimeInterval = 600
+    static let feedCountsAsRefresh: TimeInterval = 90
+    private var refreshTask: Task<Void, Never>?
+    static let minimumRefreshSpin: Duration = .milliseconds(650)
+    static let refreshResultHold: Duration = .milliseconds(2400)
     /// Projects worked in today with their spend (from the logs), most-recently-active first.
     var sessionsToday: [ProjectUsage] { snapshot.projectsToday }
     var isExpanded = false {
         // Rotation holds still while the card is open, and the provider on screen gets a full
         // interval once it closes rather than switching the instant it does.
-        didSet { if oldValue && !isExpanded { restartRotation() } }
+        didSet {
+            guard oldValue, !isExpanded else { return }
+            restartRotation()
+        }
     }
     /// Seconds between automatic provider switches; 0 = off. Persisted; default off.
     private(set) var rotationInterval: Int = UserDefaults.standard.integer(forKey: "rotationInterval")
@@ -43,7 +70,7 @@ final class AppModel {
     private(set) var limits: ClaudeLimits?
     /// Context window remaining, 0…1, from the terminal statusline feed (nil if unknown).
     private(set) var contextRemaining: Double?
-    /// Friendly plan name, e.g. "Claude Max 5x" (from ~/.claude.json).
+    /// Friendly plan name, e.g. "Claude Ultra" (from ~/.claude.json).
     private(set) var planName: String?
     private var statuslineUsage: Double?
     private var weeklyResetFromConfig: Date?
@@ -70,6 +97,7 @@ final class AppModel {
     private var providerTimer: Timer?
     private var lifetimeTimer: Timer?
     private var rotationTimer: Timer?
+    private var snapshotSaveTask: Task<Void, Never>?
     /// mtime of each log file the last time we parsed it, so the periodic sweep re-reads only
     /// files that actually grew and skips the rest.
     private var parsedMTimes: [URL: Date] = [:]
@@ -113,6 +141,15 @@ final class AppModel {
     /// dims the numbers so a frozen value is never shown as if it were current.
     var isStale: Bool {
         activeProviderSnapshot.isStale(after: staleAfter)
+    }
+
+    var dimsStaleData: Bool { isStale && activeRefreshPhase != .refreshing }
+
+    var activeAttention: String? {
+        let snapshot = activeProviderSnapshot
+        if let problem = snapshot.problem { return problem }
+        guard snapshot.isStale(after: staleAfter), let fetchedAt = snapshot.fetchedAt else { return nil }
+        return "Last reading \(Fmt.ago(fetchedAt)) ago"
     }
     private let staleAfter: TimeInterval = 150   // ~2–3 missed 60s fetches
 
@@ -187,7 +224,20 @@ final class AppModel {
         return "\(Fmt.money(minor: used, currency: currency)) of \(Fmt.money(minor: cap, currency: currency))"
     }
 
+    private(set) var showcaseSnapshots: [UsageProviderID: ProviderUsageSnapshot] = [:]
+
+    func stageShowcase(_ snapshots: [UsageProviderID: ProviderUsageSnapshot]) {
+        showcaseSnapshots = snapshots
+    }
+
+    func stageShowcase(provider: UsageProviderID, refresh: RefreshPhase = .idle) {
+        precondition(showcaseSnapshots[provider] != nil, "no showcase snapshot for \(provider)")
+        selectedProvider = provider
+        refreshStatus = refresh == .idle ? nil : RefreshStatus(provider: provider, phase: refresh)
+    }
+
     var activeProviderSnapshot: ProviderUsageSnapshot {
+        if let showcase = showcaseSnapshots[selectedProvider] { return showcase }
         var snapshot: ProviderUsageSnapshot
         switch selectedProvider {
         case .claude: snapshot = claudeProviderSnapshot
@@ -199,7 +249,8 @@ final class AppModel {
         // Picking a provider that isn't installed is a setup state, not a failure: say what to do
         // instead of showing the raw "executable not found" in warning amber.
         if !ProviderAvailability.isAvailable(selectedProvider), snapshot.limits.isEmpty {
-            snapshot.statusMessage = selectedProvider.setupHint
+            snapshot.notice = selectedProvider.setupHint
+            snapshot.problem = nil
         }
         return snapshot
     }
@@ -281,8 +332,17 @@ final class AppModel {
             },
             planName: planName,
             source: claudeUsageSource,
-            fetchedAt: limits?.fetchedAt
+            fetchedAt: limits?.fetchedAt,
+            problem: claudeProblem
         )
+    }
+
+    private var claudeProblem: String? {
+        if let statusFeedProblem { return statusFeedProblem }
+        guard let claudeFetchError else { return nil }
+        let fetchedAt = limits?.fetchedAt ?? .distantPast
+        guard Date().timeIntervalSince(fetchedAt) > staleAfter else { return nil }
+        return claudeFetchError.detail()
     }
 
     private var home: URL { FileManager.default.homeDirectoryForCurrentUser }
@@ -296,6 +356,9 @@ final class AppModel {
            let fallback = ProviderAvailability.available().first {
             selectedProvider = fallback
         }
+        // Stale-while-revalidate: paint the last good snapshots immediately on frame 1 while
+        // live refreshes run in parallel in the background.
+        hydrateSnapshotCache()
         readPlanLimits()
         watcher = LogWatcher { [weak self] urls in
             guard let self, !self.isPaused else { return }
@@ -309,7 +372,7 @@ final class AppModel {
             Task { @MainActor in self?.fetchLimits() }
         }
         // Each fetch is a no-op unless its provider is the selected one, so only the visible
-        // provider is ever polled.
+        // provider is ever polled after the one-shot startup warm prefetch.
         providerTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.fetchCodexUsage()
@@ -322,11 +385,24 @@ final class AppModel {
             let files = ClaudePaths.recentLogFiles(within: 2)   // recursive walk stays off-main
             await self?.ingest(files)
         }
-        fetchLimits()
-        fetchCodexUsage()
-        fetchAntigravityUsage()
-        fetchDeepSeekUsage()
-        fetchOpencodeGoUsage()
+        Task { [lifetimeScanner] in
+            let cached = await lifetimeScanner.cachedTotals()
+            if self.lifetime.tokens == 0, cached.tokens > 0 {
+                self.lifetime = cached
+                self.refresh()
+            }
+        }
+        if antigravitySnapshot.limits.isEmpty,
+           antigravitySnapshot.dailySeries.isEmpty,
+           ProviderAvailability.isAvailable(.antigravity) {
+            Task { [antigravityProvider] in
+                let local = await antigravityProvider.quickLocalSnapshot()
+                if self.antigravitySnapshot.limits.isEmpty {
+                    self.applyAntigravitySnapshot(local)
+                }
+            }
+        }
+        fetchAllInstalledOnce()
         scanLifetime()
         restartRotation()
         lifetimeTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
@@ -340,19 +416,104 @@ final class AppModel {
         Task { [lifetimeScanner] in
             let totals = await lifetimeScanner.scan()
             self.lifetime = totals
+            self.refresh()
         }
     }
 
-    /// Menu action: refetch the selected provider immediately and recompute local state.
+    var activeRefreshPhase: RefreshPhase {
+        guard let refreshStatus, refreshStatus.provider == selectedProvider else { return .idle }
+        return refreshStatus.phase
+    }
+
     func refreshNow() {
-        refresh()
-        switch selectedProvider {
-        case .claude: fetchLimits(force: true)   // re-read the session, e.g. after a re-login
-        case .codex: fetchCodexUsage()
-        case .antigravity: fetchAntigravityUsage(force: true)
-        case .deepseek: fetchDeepSeekUsage()
-        case .opencodeGo: fetchOpencodeGoUsage()
+        startRefresh(selectedProvider, trigger: .manual)
+    }
+
+    private func startRefresh(_ provider: UsageProviderID, trigger: RefreshTrigger) {
+        guard refreshStatus != RefreshStatus(provider: provider, phase: .refreshing) else { return }
+        if trigger == .manual {
+            ProviderAvailability.invalidate()
+            refresh()
         }
+        refreshTask?.cancel()
+        refreshStatus = RefreshStatus(provider: provider, phase: .refreshing)
+        refreshTask = Task { [weak self] in
+            guard let self else { return }
+            let clock = ContinuousClock()
+            let spinEnds = clock.now + Self.minimumRefreshSpin
+            let outcome = await self.reload(provider, startedAt: Date(), force: trigger.forcesFetch)
+            do {
+                try await clock.sleep(until: spinEnds)
+            } catch {
+                return
+            }
+            guard trigger.reports(outcome) else {
+                self.refreshStatus = nil
+                return
+            }
+            self.refreshStatus = RefreshStatus(provider: provider, phase: outcome)
+            do {
+                try await Task.sleep(for: Self.refreshResultHold)
+            } catch {
+                return
+            }
+            guard self.refreshStatus == RefreshStatus(provider: provider, phase: outcome) else { return }
+            self.refreshStatus = nil
+        }
+    }
+
+    private func reload(_ provider: UsageProviderID, startedAt: Date, force: Bool) async -> RefreshPhase {
+        guard !isPaused else { return .failed(RefreshFailure(caption: "Paused", detail: "Tracking is paused")) }
+        switch provider {
+        case .claude:
+            readStatusFeed()
+            if let statusFeed, statusFeed.hasLimits, statusFeed.age(at: Date()) <= Self.feedCountsAsRefresh {
+                return .updated(statusFeed.updatedAt)
+            }
+            lastClaudeAPIAttempt = Date()
+            let result = await claudeAPI.fetch(force: force)
+            applyClaudeResult(result)
+            return .claudeOutcome(result, startedAt: startedAt)
+        case .codex:
+            let incoming = await codexProvider.fetch()
+            applyCodexSnapshot(incoming)
+            return .outcome(fetchedAt: incoming.fetchedAt, startedAt: startedAt, failure: incoming.problem)
+        case .antigravity:
+            let incoming = await antigravityProvider.fetch(force: force)
+            applyAntigravitySnapshot(incoming)
+            return .outcome(fetchedAt: incoming.fetchedAt, startedAt: startedAt, failure: incoming.problem)
+        case .deepseek:
+            let generation = deepSeekGeneration
+            let incoming = await deepseekProvider.fetch()
+            guard deepSeekGeneration == generation else {
+                return .failed(RefreshFailure(caption: "Failed", detail: "The DeepSeek key changed during the refresh"))
+            }
+            applyDeepSeekSnapshot(incoming)
+            return .outcome(fetchedAt: incoming.fetchedAt, startedAt: startedAt, failure: incoming.problem)
+        case .opencodeGo:
+            let incoming = await opencodeGoProvider.fetch()
+            applyOpencodeGoSnapshot(incoming)
+            return .outcome(fetchedAt: incoming.fetchedAt, startedAt: startedAt, failure: incoming.problem)
+        }
+    }
+
+    func setGlassAppearance(_ appearance: GlassAppearance) {
+        glassAppearance = appearance
+        UserDefaults.standard.set(appearance.rawValue, forKey: "glassAppearance")
+    }
+
+    func setGlassTransparency(_ value: Double) {
+        glassTransparency = min(1, max(0, value))
+        UserDefaults.standard.set(glassTransparency, forKey: "glassTransparency")
+    }
+
+    func toggleSettings() {
+        isShowingSettings.toggle()
+    }
+
+    func setUsageDisplayMode(_ mode: UsageDisplayMode) {
+        usageDisplayMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: "usageDisplayMode")
     }
 
     func togglePause() {
@@ -368,15 +529,18 @@ final class AppModel {
     }
     func selectProvider(_ provider: UsageProviderID) {
         UserDefaults.standard.set(provider.rawValue, forKey: "selectedProvider")
-        show(provider)
+        show(provider, syncsStaleData: true)
         restartRotation()   // a choice made by hand gets a full interval on screen
     }
 
     /// Puts a provider on screen without saving it as the choice — what rotation does, so the
     /// saved provider is still the one the user picked.
-    private func show(_ provider: UsageProviderID) {
+    private func show(_ provider: UsageProviderID, syncsStaleData: Bool) {
         selectedProvider = provider
-        // Rotating providers are already polled in the background; this is only for the rest.
+        if syncsStaleData, !isPaused, activeAttention != nil {
+            startRefresh(provider, trigger: .providerSwitch)
+            return
+        }
         guard !isRotating else { return }
         switch provider {
         case .claude: fetchLimits()
@@ -420,7 +584,7 @@ final class AppModel {
         guard isRotating, !isExpanded, !isPaused,
               let next = Self.provider(after: selectedProvider,
                                        in: ProviderAvailability.available()) else { return }
-        show(next)
+        show(next, syncsStaleData: false)
     }
 
     /// The one after `current`, wrapping; the first when `current` isn't among them; nil when
@@ -473,52 +637,198 @@ final class AppModel {
     /// session one: claude.ai can suspend the 5-hour limit while the weekly ones keep running.
     func fetchLimits(force: Bool = false) {
         guard !isPaused, isPolled(.claude) else { return }
+        if !force, statusFeedIsFresh, let last = lastClaudeAPIAttempt,
+           Date().timeIntervalSince(last) < Self.claudeAPIIntervalWithFeed {
+            return
+        }
+        lastClaudeAPIAttempt = Date()
         Task { [claudeAPI] in
-            if let l = await claudeAPI.fetch(force: force), l.hasAnyLimit { self.applyLimits(l) }
+            self.applyClaudeResult(await claudeAPI.fetch(force: force))
+        }
+    }
+
+    /// Warm-prefetch every installed provider once in parallel on launch so switching tabs hits
+    /// live data immediately. Recurring 60s polls stay gated by `isPolled` to keep idle cost low.
+    private func fetchAllInstalledOnce() {
+        guard !isPaused else { return }
+        if ProviderAvailability.isAvailable(.claude) {
+            lastClaudeAPIAttempt = Date()
+            Task { [claudeAPI] in
+                self.applyClaudeResult(await claudeAPI.fetch())
+            }
+        }
+        if ProviderAvailability.isAvailable(.codex) {
+            Task { [codexProvider] in
+                self.applyCodexSnapshot(await codexProvider.fetch())
+            }
+        }
+        if ProviderAvailability.isAvailable(.antigravity) {
+            Task { [antigravityProvider] in
+                self.applyAntigravitySnapshot(await antigravityProvider.fetch())
+            }
+        }
+        if ProviderAvailability.isAvailable(.deepseek) {
+            Task { [deepseekProvider] in
+                self.applyDeepSeekSnapshot(await deepseekProvider.fetch())
+            }
+        }
+        if ProviderAvailability.isAvailable(.opencodeGo) {
+            Task { [opencodeGoProvider] in
+                self.applyOpencodeGoSnapshot(await opencodeGoProvider.fetch())
+            }
         }
     }
 
     func fetchCodexUsage() {
         guard !isPaused, isPolled(.codex) else { return }
         Task { [codexProvider] in
-            self.codexSnapshot = await codexProvider.fetch()
+            self.applyCodexSnapshot(await codexProvider.fetch())
         }
     }
 
     func fetchAntigravityUsage(force: Bool = false) {
         guard !isPaused, isPolled(.antigravity) else { return }
         Task { [antigravityProvider] in
-            self.antigravitySnapshot = await antigravityProvider.fetch(force: force)
+            self.applyAntigravitySnapshot(await antigravityProvider.fetch(force: force))
         }
     }
 
     func fetchDeepSeekUsage() {
         guard !isPaused, isPolled(.deepseek) else { return }
+        let gen = deepSeekGeneration
         Task { [deepseekProvider] in
-            self.deepseekSnapshot = await deepseekProvider.fetch()
+            let incoming = await deepseekProvider.fetch()
+            guard self.deepSeekGeneration == gen else { return }
+            self.applyDeepSeekSnapshot(incoming)
         }
     }
 
     func fetchOpencodeGoUsage() {
         guard !isPaused, isPolled(.opencodeGo) else { return }
         Task { [opencodeGoProvider] in
-            self.opencodeGoSnapshot = await opencodeGoProvider.fetch()
+            self.applyOpencodeGoSnapshot(await opencodeGoProvider.fetch())
         }
+    }
+
+    private var deepSeekGeneration = 0
+
+    private func hasSnapshotContent(_ s: ProviderUsageSnapshot) -> Bool {
+        !s.limits.isEmpty || !s.stats.isEmpty || !s.dailySeries.isEmpty || !s.sessions.isEmpty || s.pill != nil
+    }
+
+    private func shouldAcceptSnapshot(incoming: ProviderUsageSnapshot, current: ProviderUsageSnapshot) -> Bool {
+        hasSnapshotContent(incoming) || !hasSnapshotContent(current)
+    }
+
+    /// Preserves cached quota limits/fetchedAt when a hybrid provider (e.g. Antigravity offline)
+    /// returns fresh local stats with empty limits so transient CLI failures never erase quota rings.
+    private func mergingPreservedLimits(
+        incoming: ProviderUsageSnapshot,
+        current: ProviderUsageSnapshot
+    ) -> ProviderUsageSnapshot {
+        guard incoming.limits.isEmpty, !current.limits.isEmpty else { return incoming }
+        var merged = incoming
+        merged.limits = current.limits
+        merged.fetchedAt = current.fetchedAt
+        merged.notice = incoming.notice ?? current.notice
+        merged.problem = incoming.problem ?? current.problem
+        return merged
+    }
+
+    private func applyCodexSnapshot(_ incoming: ProviderUsageSnapshot) {
+        guard shouldAcceptSnapshot(incoming: incoming, current: codexSnapshot) else { return }
+        codexSnapshot = mergingPreservedLimits(incoming: incoming, current: codexSnapshot)
+        scheduleSnapshotCacheSave()
+    }
+
+    private func applyAntigravitySnapshot(_ incoming: ProviderUsageSnapshot) {
+        guard shouldAcceptSnapshot(incoming: incoming, current: antigravitySnapshot) else { return }
+        antigravitySnapshot = mergingPreservedLimits(incoming: incoming, current: antigravitySnapshot)
+        scheduleSnapshotCacheSave()
+    }
+
+    private func applyDeepSeekSnapshot(_ incoming: ProviderUsageSnapshot) {
+        guard shouldAcceptSnapshot(incoming: incoming, current: deepseekSnapshot) else { return }
+        deepseekSnapshot = incoming
+        scheduleSnapshotCacheSave()
+    }
+
+    private func applyOpencodeGoSnapshot(_ incoming: ProviderUsageSnapshot) {
+        guard shouldAcceptSnapshot(incoming: incoming, current: opencodeGoSnapshot) else { return }
+        opencodeGoSnapshot = mergingPreservedLimits(incoming: incoming, current: opencodeGoSnapshot)
+        scheduleSnapshotCacheSave()
+    }
+
+    private func hydrateSnapshotCache() {
+        guard let payload = SnapshotCache.load() else { return }
+        if let cachedLimits = payload.claudeLimits, cachedLimits.hasAnyLimit {
+            limits = cachedLimits
+        }
+        if let cached = payload.codex, hasSnapshotContent(cached) {
+            codexSnapshot = cached
+        }
+        if let cached = payload.antigravity, hasSnapshotContent(cached) {
+            antigravitySnapshot = cached
+        }
+        if let cached = payload.deepseek, hasSnapshotContent(cached) {
+            deepseekSnapshot = cached
+        }
+        if let cached = payload.opencodeGo, hasSnapshotContent(cached) {
+            opencodeGoSnapshot = cached
+        }
+    }
+
+    private func currentSnapshotPayload() -> SnapshotCache.Payload {
+        SnapshotCache.Payload(
+            claudeLimits: limits,
+            codex: hasSnapshotContent(codexSnapshot) ? codexSnapshot : nil,
+            antigravity: hasSnapshotContent(antigravitySnapshot) ? antigravitySnapshot : nil,
+            deepseek: hasSnapshotContent(deepseekSnapshot) ? deepseekSnapshot : nil,
+            opencodeGo: hasSnapshotContent(opencodeGoSnapshot) ? opencodeGoSnapshot : nil
+        )
+    }
+
+    private func scheduleSnapshotCacheSave() {
+        snapshotSaveTask?.cancel()
+        snapshotSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self else { return }
+            SnapshotCache.enqueueSave(self.currentSnapshotPayload())
+        }
+    }
+
+    private func saveSnapshotCacheImmediately() {
+        snapshotSaveTask?.cancel()
+        SnapshotCache.enqueueSave(currentSnapshotPayload())
     }
 
     /// After the key is set or removed from the menu: re-detect, re-read the key, refetch.
     func deepSeekCredentialsChanged() {
         ProviderAvailability.invalidate()
+        deepSeekGeneration += 1
         Task { [deepseekProvider] in
             await deepseekProvider.resetCredentials()
             if DeepSeekCredentials.isConfigured {
                 self.selectProvider(.deepseek)
             } else {
                 self.deepseekSnapshot = .unavailable(.deepseek)
+                self.saveSnapshotCacheImmediately()
                 if self.selectedProvider == .deepseek, let first = ProviderAvailability.available().first {
                     self.selectProvider(first)
                 }
             }
+        }
+    }
+
+    private func applyClaudeResult(_ result: Result<ClaudeLimits, ClaudeFetchError>) {
+        switch result {
+        case .success(let limits):
+            claudeFetchError = nil
+            guard limits.hasAnyLimit else { return }
+            apiLimits = limits
+            applyLimits(limits)
+        case .failure(let error):
+            claudeFetchError = error
         }
     }
 
@@ -534,6 +844,7 @@ final class AppModel {
             pctHistory.append((Date(), p))
             if pctHistory.count > 20 { pctHistory.removeFirst(pctHistory.count - 20) }
         }
+        scheduleSnapshotCacheSave()
     }
 
     private func ingest(_ files: [URL]) async {
@@ -585,15 +896,20 @@ final class AppModel {
         claudeDailySeries = buildClaudeDailySeries()
     }
 
+    private static let isoDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
     /// The scanner aggregates whole days every ten minutes; today's bar is overridden with the
     /// live figures so it never lags. Empty until either source has something to show.
     private func buildClaudeDailySeries() -> [DailyUsagePoint] {
         guard !lifetime.recentDays.isEmpty || !snapshot.isEmpty else { return [] }
         let calendar = Calendar.current
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
+        let f = Self.isoDayFormatter
         let now = Date()
         return (0..<7).reversed().compactMap { back in
             // startOfDay so a bar's identity is stable across refreshes (SwiftUI diffs by date).
@@ -610,20 +926,45 @@ final class AppModel {
         }
     }
 
-    /// Expanded drop-down height — fixed, since the expanded view is a fixed-size two-page pager.
-    /// Read by both the view and the window's click-zone.
-    var expandedDropHeight: CGFloat { 234 }
+    /// Exact fixed island pill width shared by `IslandView` and `IslandWindow`.
+    var islandWidth: CGFloat {
+        IslandLayout.islandWidth(notchWidth: notchWidth)
+    }
 
-    /// Terminal statusline feed (fallback source for session % and context).
+    /// Exact expanded drop-down height for the active provider's unified single-page layout.
+    /// Read by `IslandView`, `IslandWindow`, and `AppDelegate.observeExpansion()`.
+    var expandedDropHeight: CGFloat {
+        guard isShowingSettings else {
+            return IslandLayout.plan(for: activeProviderSnapshot).dropHeight
+        }
+        return IslandLayout.settingsDropHeight(
+            providerCount: UsageProviderID.allCases.count,
+            showsTransparency: glassAppearance == .liquidGlass,
+            showsIcon: selectedProvider == .claude
+        )
+    }
+
     private func readStatusFeed() {
-        guard let data = try? Data(contentsOf: usageFileURL),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        if let rem = (obj["rate_remaining"] as? NSNumber)?.doubleValue {
-            statuslineUsage = max(0, min(1, (100 - rem) / 100))
+        let feed: ClaudeStatusFeed?
+        do {
+            feed = try ClaudeStatusFeed.load(from: usageFileURL)
+            statusFeedProblem = nil
+        } catch {
+            statusFeedProblem = "Status line feed unreadable: \(error.localizedDescription)"
+            return
         }
-        if let ctx = (obj["ctx_remaining"] as? NSNumber)?.doubleValue {
-            contextRemaining = max(0, min(1, ctx / 100))
-        }
+        statusFeed = feed
+        guard let feed else { return }
+        if let remaining = feed.sessionRemainingFraction { statuslineUsage = 1 - remaining }
+        if let context = feed.contextRemainingFraction { contextRemaining = context }
+        guard feed.hasLimits, feed.isFresh(at: Date()),
+              feed.updatedAt > (limits?.fetchedAt ?? .distantPast) else { return }
+        applyLimits(feed.limits(extrasFrom: apiLimits))
+    }
+
+    private var statusFeedIsFresh: Bool {
+        guard let statusFeed else { return false }
+        return statusFeed.hasLimits && statusFeed.isFresh(at: Date())
     }
 
     /// Weekly reset fallback from ~/.claude.json (used only until the live fetch lands).
@@ -636,9 +977,10 @@ final class AppModel {
            let iso = lattice["planLimitsEndDate"] as? String {
             weeklyResetFromConfig = ISO8601DateFormatter().date(from: iso)
         }
-        if let oauth = root["oauthAccount"] as? [String: Any],
-           let tier = oauth["organizationRateLimitTier"] as? String {
-            planName = Fmt.planLabel(tier)
+        if let oauth = root["oauthAccount"] as? [String: Any] {
+            let displayName = oauth["planDisplayName"] as? String
+            let tier = oauth["organizationRateLimitTier"] as? String
+            planName = Fmt.claudePlanName(displayName: displayName, tier: tier)
         }
     }
 }

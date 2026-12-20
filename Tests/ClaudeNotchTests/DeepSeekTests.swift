@@ -231,7 +231,8 @@ private let holidays = ChineseHolidayCalendar.empty.merging(holidayCNJSON: holid
         let snapshot = DeepSeekSnapshotMapper.make(balance: empty, ledger: .init(), holidays: .empty,
                                                    now: utc("2026-09-14T02:00:00Z"), calendar: calendar)
         #expect(snapshot.pill?.tint == .critical)
-        #expect(snapshot.statusMessage != nil)
+        #expect(snapshot.notice == "Balance too low for API calls")
+        #expect(snapshot.problem == nil)
     }
 }
 

@@ -34,6 +34,48 @@ struct ProtobufMessage {
         return String(bytes: payload, encoding: .utf8)
     }
 
+    /// All varints carried by `field`, supporting both packed (wire type 2) and repeated
+    /// unpacked (wire type 0) encodings.
+    func packedVarints(_ field: Int) -> [UInt64] {
+        var values: [UInt64] = []
+        var index = 0
+        while index < bytes.count {
+            guard let (key, afterKey) = varint(at: index) else { break }
+            index = afterKey
+            let number = Int(key >> 3)
+            switch key & 0b111 {
+            case 0:
+                guard let (value, afterValue) = varint(at: index) else { return values }
+                index = afterValue
+                if number == field { values.append(value) }
+            case 1:
+                index += 8
+                guard index <= bytes.count else { return values }
+            case 2:
+                guard let (length, afterLength) = varint(at: index),
+                      length <= UInt64(bytes.count) else { return values }
+                let start = afterLength
+                let end = start + Int(length)
+                guard end <= bytes.count else { return values }
+                if number == field {
+                    var cursor = start
+                    while cursor < end {
+                        guard let (value, next) = varint(at: cursor), next <= end else { break }
+                        values.append(value)
+                        cursor = next
+                    }
+                }
+                index = end
+            case 5:
+                index += 4
+                guard index <= bytes.count else { return values }
+            default:
+                return values
+            }
+        }
+        return values
+    }
+
     private enum Value {
         case varint(UInt64)
         case bytes([UInt8])

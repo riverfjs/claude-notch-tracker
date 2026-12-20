@@ -3,32 +3,41 @@ import Foundation
 /// Aggregates parsed events from every log file into a render-ready snapshot.
 final class UsageStore {
     private var eventsByFile: [URL: [UsageEvent]] = [:]
+    private var cachedEvents: [UsageEvent]?
 
     func ingest(fileURL: URL) throws {
         eventsByFile[fileURL] = try LogParser.parse(fileURL: fileURL)
+        cachedEvents = nil
     }
 
     /// Store already-parsed events for a file (used when parsing happened off-main), replacing
     /// whatever was there — for full/fresh reads.
     func ingest(fileURL: URL, events: [UsageEvent]) {
         eventsByFile[fileURL] = events
+        cachedEvents = nil
     }
 
     /// Append newly-tailed events to a file's existing set (for incremental reads).
     func append(fileURL: URL, events: [UsageEvent]) {
         guard !events.isEmpty else { return }
         eventsByFile[fileURL, default: []].append(contentsOf: events)
+        cachedEvents = nil
     }
 
-    func remove(fileURL: URL) { eventsByFile[fileURL] = nil }
+    func remove(fileURL: URL) {
+        eventsByFile[fileURL] = nil
+        cachedEvents = nil
+    }
 
     private func allEvents() -> [UsageEvent] {
+        if let cachedEvents { return cachedEvents }
         var seen = Set<String>()
         var out: [UsageEvent] = []
         for e in eventsByFile.values.flatMap({ $0 })
             .sorted(by: { $0.timestamp < $1.timestamp }) {
             if seen.insert(e.dedupeKey).inserted { out.append(e) }
         }
+        cachedEvents = out
         return out
     }
 

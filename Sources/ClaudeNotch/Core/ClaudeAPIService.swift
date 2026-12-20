@@ -4,7 +4,7 @@ import CommonCrypto
 import SQLite3
 
 /// Live account limits fetched from claude.ai (same source Claude Desktop uses).
-struct ClaudeLimits: Sendable {
+struct ClaudeLimits: Sendable, Codable {
     var sessionPct: Double?      // 0…1 used (five_hour)
     var sessionResetsAt: Date?
     var weeklyPct: Double?       // 0…1 used (seven_day)
@@ -54,27 +54,29 @@ actor ClaudeAPIService {
     /// Same idea for the Claude Code CLI's OAuth token (another Keychain item).
     private var cliTokenCache: (token: String, expiresAt: Date)?
     private var cliTokenBackoffUntil: Date?
+    private var lastCLIFailure: ClaudeFetchError = .noSession
+    private var cliRateLimitedUntil: Date?
+    private var rateLimitBackoff = RateLimitBackoff()
 
-    /// `force` (the Refresh now menu action) drops the cached session and any source backoffs so
-    /// a fresh login is picked up immediately. Cached Keychain keys are kept — re-reading those is
-    /// exactly what raises the authorization prompt, and the key itself never changes.
-    func fetch(force: Bool = false) async -> ClaudeLimits? {
+    func fetch(force: Bool = false) async -> Result<ClaudeLimits, ClaudeFetchError> {
+        let now = Date()
+        if let until = cliRateLimitedUntil, until > now { return .failure(.rateLimited(until: until)) }
         if force {
             sessionCache = nil
             backoffUntil.removeAll()
             cliTokenBackoffUntil = nil
-            keyCache = keyCache.filter { $0.value != nil }   // retry denials, keep good keys
+            keyCache = keyCache.filter { $0.value != nil }
         }
-        // 1. Reuse the known-good session: no Keychain, no SQLite, no prompt.
-        if let s = sessionCache, Date().timeIntervalSince(s.at) < sessionTTL {
+        var cookieFailure: ClaudeFetchError = .noSession
+        if let s = sessionCache, now.timeIntervalSince(s.at) < sessionTTL {
             switch await request(org: s.org, cookies: s.cookies, source: s.source) {
-            case .ok(let limits): return limits
-            case .offline: return nil          // keep the cache, try again on the next tick
-            case .rejected: sessionCache = nil // really dead: fall through and re-read once
+            case .ok(let limits): return .success(limits)
+            case .offline(let reason): return .failure(.offline(reason))
+            case .rejected(let status):
+                sessionCache = nil
+                cookieFailure = .rejected(status: status)
             }
         }
-        // 2. Try stores, the one that worked last time first, so a healthy setup only ever
-        //    touches a single Keychain item.
         for source in orderedSources() {
             if let until = backoffUntil[source.name], until > Date() { continue }
             guard let cookies = readCookies(from: source),
@@ -88,16 +90,19 @@ actor ClaudeAPIService {
                 sessionCache = (cookies, org, source.name, Date())
                 backoffUntil[source.name] = nil
                 UserDefaults.standard.set(source.name, forKey: lastGoodKey)
-                return limits
-            case .offline:
-                return nil   // don't blame the source, don't probe the others (no new prompts)
-            case .rejected:
+                return .success(limits)
+            case .offline(let reason):
+                return .failure(.offline(reason))
+            case .rejected(let status):
                 backoffUntil[source.name] = Date().addingTimeInterval(backoff)
+                cookieFailure = .rejected(status: status)
             }
         }
-        // Terminal-only fallback: the Claude Code CLI's own OAuth token, so users with neither
-        // Claude Desktop nor a logged-in browser still get real numbers.
-        return await fetchFromCLIToken()
+        switch await fetchFromCLIToken() {
+        case .success(let limits): return .success(limits)
+        case .failure(.noSession): return .failure(cookieFailure)
+        case .failure(let error): return .failure(error)
+        }
     }
 
     /// Candidate stores with the last known-good one moved to the front.
@@ -148,13 +153,13 @@ actor ClaudeAPIService {
     /// and walk every other cookie store (raising fresh Keychain prompts) over a dropped Wi-Fi.
     private enum Outcome {
         case ok(ClaudeLimits)
-        case rejected      // reached the server, it refused: session really is dead
-        case offline       // never reached the server: keep every cache, just retry next tick
+        case rejected(status: Int)
+        case offline(String)
     }
 
     private func request(org: String, cookies: [String: String], source: String) async -> Outcome {
         guard let url = URL(string: "https://claude.ai/api/organizations/\(org)/usage")
-        else { return .rejected }
+        else { preconditionFailure("claude.ai usage URL is malformed for org \(org)") }
         let header = cookies.map { "\($0)=\($1)" }.joined(separator: "; ")
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue(header, forHTTPHeaderField: "Cookie")
@@ -163,10 +168,11 @@ actor ClaudeAPIService {
                      forHTTPHeaderField: "User-Agent")
         let data: Data, resp: URLResponse
         do { (data, resp) = try await URLSession.shared.data(for: req) }
-        catch { return .offline }
-        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+        catch { return .offline(error.localizedDescription) }
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return .rejected }
+        else { return .rejected(status: status) }
         var limits = Self.parse(obj, source: source)
         if let (minor, currency) = await prepaidBalance(org: org, cookieHeader: header) {
             limits.creditsBalanceMinor = minor
@@ -271,33 +277,59 @@ actor ClaudeAPIService {
     /// Fetch usage with the Claude Code CLI's own OAuth token — the same call the CLI makes for
     /// `/usage`. Read-only: we use the token only while it is still valid and never refresh it, so
     /// the CLI's own login is never disturbed (an expired token just falls through to nil).
-    private func fetchFromCLIToken() async -> ClaudeLimits? {
-        if let until = cliTokenBackoffUntil, until > Date() { return nil }
-        // Reuse the cached token while it's still valid: this read hits the Keychain too, so it
-        // must not run every refresh either.
+    private func fetchFromCLIToken() async -> Result<ClaudeLimits, ClaudeFetchError> {
+        if let until = cliRateLimitedUntil, until > Date() { return .failure(.rateLimited(until: until)) }
+        if let until = cliTokenBackoffUntil, until > Date() { return .failure(lastCLIFailure) }
         if let cached = cliTokenCache, cached.expiresAt > Date() {
             return await usageWithCLIToken(cached.token)
         }
-        guard let (token, expiresAt) = cliOAuthToken(), expiresAt > Date() else {
-            cliTokenBackoffUntil = Date().addingTimeInterval(backoff)
-            return nil
+        guard let (token, expiresAt) = cliOAuthToken() else {
+            return backOffCLI(.noSession)
+        }
+        guard expiresAt > Date() else {
+            return backOffCLI(.cliTokenExpired)
         }
         cliTokenCache = (token, expiresAt)
         return await usageWithCLIToken(token)
     }
 
-    private func usageWithCLIToken(_ token: String) async -> ClaudeLimits? {
-        guard
-              let url = URL(string: "https://api.anthropic.com/api/oauth/usage") else { return nil }
+    private func backOffCLI(_ error: ClaudeFetchError) -> Result<ClaudeLimits, ClaudeFetchError> {
+        cliTokenBackoffUntil = Date().addingTimeInterval(backoff)
+        lastCLIFailure = error
+        return .failure(error)
+    }
+
+    private func usageWithCLIToken(_ token: String) async -> Result<ClaudeLimits, ClaudeFetchError> {
+        guard let url = URL(string: "https://api.anthropic.com/api/oauth/usage") else {
+            preconditionFailure("Anthropic OAuth usage URL is malformed")
+        }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return nil }
-        return Self.parse(obj, source: "Claude Code")
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.data(for: req) }
+        catch { return .failure(.offline(error.localizedDescription)) }
+        let http = resp as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        switch status {
+        case 200:
+            guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return .failure(.rejected(status: status))
+            }
+            rateLimitBackoff.reset()
+            return .success(Self.parse(obj, source: "Claude Code"))
+        case 429:
+            let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+            let until = Date().addingTimeInterval(rateLimitBackoff.next(retryAfter: retryAfter))
+            cliRateLimitedUntil = until
+            return .failure(.rateLimited(until: until))
+        case 401, 403:
+            cliTokenCache = nil
+            return backOffCLI(.rejected(status: status))
+        default:
+            return .failure(.rejected(status: status))
+        }
     }
 
     /// The Claude Code CLI stores its OAuth credentials as JSON in the login Keychain under the

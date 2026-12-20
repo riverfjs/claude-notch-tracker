@@ -53,6 +53,14 @@ import Testing
         let message = Data([0x0A, 0xC8, 0x01])
         #expect(ProtobufMessage(message).string(1) == nil)
     }
+
+    @Test func decodesPackedAndUnpackedVarints() {
+        let packed = PB.message(field: 2, payload: Data([1, 2, 130, 1]))
+        #expect(ProtobufMessage(packed).packedVarints(2) == [1, 2, 130])
+
+        let unpacked = PB.varint(field: 2, value: 4) + PB.varint(field: 2, value: 9)
+        #expect(ProtobufMessage(unpacked).packedVarints(2) == [4, 9])
+    }
 }
 
 @Suite struct AntigravityUsageResponseTests {
@@ -85,7 +93,8 @@ import Testing
 
         #expect(snapshot.provider == .antigravity)
         #expect(snapshot.source == "agy CLI")
-        #expect(snapshot.statusMessage == nil)
+        #expect(snapshot.notice == nil)
+        #expect(snapshot.problem == nil)
         #expect(snapshot.limits.count == 4)
 
         // 5-hour before weekly, and groups kept together.
@@ -133,7 +142,8 @@ import Testing
         // sorts last; the fractionless bucket is gone.
         #expect(snapshot.limits.map(\.label) == ["Monthly", "Burst"])
         #expect(snapshot.limits.map(\.id) == ["a", "b"])
-        #expect(snapshot.statusMessage == nil)
+        #expect(snapshot.notice == nil)
+        #expect(snapshot.problem == nil)
     }
 
     /// Lifetime tokens per project, biggest first — the "all-time · top projects" flip side of
@@ -217,7 +227,8 @@ import Testing
 
         // Offline: no rings, but the chart and tiles still have something to show.
         #expect(snapshot.limits.isEmpty)
-        #expect(snapshot.statusMessage == "Antigravity CLI not found")
+        #expect(snapshot.problem == "Antigravity CLI not found")
+        #expect(snapshot.notice == nil)
         #expect(snapshot.fetchedAt == nil)
         #expect(snapshot.lifetimeTokens == 20_553_387)
         #expect(snapshot.dailySeries.count == 7)
@@ -344,6 +355,82 @@ import Testing
         #expect(stats.totalTurns == 1)
         #expect(stats.totalTokens == 110)
     }
+
+    @Test func decodesDesktopStepTimestampsDisplayModelAndNestedWorkspace() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("antigravity-desktop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let store = directory.appendingPathComponent("desktop.db")
+        let turnTime = Date(timeIntervalSince1970: 1_797_695_463)
+        let fallbackTime = Date(timeIntervalSince1970: 1_797_600_000)
+
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(store.path, &handle,
+                              SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK,
+              let handle else {
+            throw FixtureStore.FixtureError.open
+        }
+        defer { sqlite3_close(handle) }
+
+        sqlite3_exec(handle, "CREATE TABLE gen_metadata (idx integer PRIMARY KEY, data blob)", nil, nil, nil)
+        sqlite3_exec(handle, "CREATE TABLE trajectory_metadata_blob (id text PRIMARY KEY, data blob)", nil, nil, nil)
+        sqlite3_exec(handle, "CREATE TABLE steps (idx integer PRIMARY KEY, metadata blob)", nil, nil, nil)
+
+        // Nested workspace (f1.f1) + createdAt (f2.f1), omitting legacy f7.
+        let traj = PB.message(field: 1, payload: PB.string(field: 1, value: "file:///Users/example/claude-notch"))
+            + PB.message(field: 2, payload: PB.varint(field: 1, value: UInt64(fallbackTime.timeIntervalSince1970)))
+        FixtureStore.insertBlobDirect(handle, sql: "INSERT INTO trajectory_metadata_blob (id, data) VALUES ('main', ?)", blob: traj)
+
+        // Step 5 carries timestamp in metadata.f1.f1.
+        let stepMeta = PB.message(field: 1, payload: PB.varint(field: 1, value: UInt64(turnTime.timeIntervalSince1970)))
+        FixtureStore.insertBlobDirect(handle, sql: "INSERT INTO steps (idx, metadata) VALUES (5, ?)", blob: stepMeta)
+
+        // Current layout: no gen_metadata.record.f9.f4 timestamp; f2 holds packed step indices [5, 6]; f21 holds display model.
+        let usage = PB.varint(field: 2, value: 1200) + PB.varint(field: 3, value: 300) + PB.varint(field: 9, value: 100)
+        let record = PB.message(field: 4, payload: usage)
+            + PB.string(field: 19, value: "gemini-4-neon")
+            + PB.string(field: 21, value: "Gemini Neon (High)")
+        let genBlob = PB.message(field: 1, payload: record)
+            + PB.message(field: 2, payload: Data([5, 6]))
+        FixtureStore.insertBlobDirect(handle, sql: "INSERT INTO gen_metadata (idx, data) VALUES (0, ?)", blob: genBlob)
+
+        let stats = FixtureStore.scan(directory: directory)
+        #expect(stats.totalTurns == 1)
+        #expect(stats.totalTokens == 1500)
+        #expect(stats.latestModel == "Gemini Neon (High)")
+        #expect(stats.tokens(on: turnTime) == 1500)
+        #expect(stats.conversations.first?.workspace == "claude-notch")
+        #expect(stats.conversations.first?.last == turnTime)
+    }
+
+    @Test func invalidatesCacheWhenWALChanges() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("antigravity-wal-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let store = directory.appendingPathComponent("live.db")
+        let wal = URL(fileURLWithPath: store.path + "-wal")
+        let stamp = Date(timeIntervalSince1970: 1_786_700_000)
+        let turn = FixtureStore.Turn(input: 100, output: 10, thinking: 4,
+                                     model: "gemini-3.7-flash",
+                                     at: Date(timeIntervalSince1970: 1_786_707_127))
+        try FixtureStore.write(to: store, workspace: nil, turns: [turn])
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: store.path)
+
+        let reader = FixtureStore.reader(for: directory)
+        #expect(reader.scan().totalTokens == 110)
+
+        // Replace main DB at the SAME mtime/size, then create a .db-wal file to force re-read.
+        try FileManager.default.removeItem(at: store)
+        try FixtureStore.write(to: store, workspace: nil, turns: [turn, turn])
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: store.path)
+        // Touch a fresh WAL file (empty placeholder so sqlite still opens main db cleanly).
+        try Data().write(to: wal)
+        #expect(reader.scan().totalTokens == 220)
+    }
 }
 
 // MARK: - fixtures
@@ -454,6 +541,17 @@ private enum FixtureStore {
         _ = blob.withUnsafeBytes { buffer in
             // SQLITE_TRANSIENT: the statement is stepped and finalized before `blob` goes away,
             // but copying keeps that guarantee independent of this scope's lifetime.
+            sqlite3_bind_blob(statement, 1, buffer.baseAddress, Int32(blob.count),
+                              unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+        sqlite3_step(statement)
+    }
+
+    static func insertBlobDirect(_ handle: OpaquePointer, sql: String, blob: Data) {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(statement) }
+        _ = blob.withUnsafeBytes { buffer in
             sqlite3_bind_blob(statement, 1, buffer.baseAddress, Int32(blob.count),
                               unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         }

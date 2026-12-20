@@ -27,14 +27,14 @@ actor DeepSeekUsageProvider {
     func fetch(now: Date = Date()) async -> ProviderUsageSnapshot {
         if cachedKey == nil { cachedKey = DeepSeekCredentials.read() }
         guard let key = cachedKey else {
-            return .unavailable(.deepseek, message: UsageProviderID.deepseek.setupHint)
+            return .unavailable(.deepseek, notice: UsageProviderID.deepseek.setupHint)
         }
         // Holiday dates only matter with a key: without one this would ping jsDelivr on
         // every poll of an unconfigured provider.
         await holidays.refreshIfDue(now: now)
         let calendar = await holidays.calendar
 
-        var message: String?
+        var problem: String?
         do {
             let balance = try await Self.requestBalance(key: key)
             lastBalance = balance
@@ -45,22 +45,22 @@ actor DeepSeekUsageProvider {
             }
         } catch DeepSeekBalance.Failure.unauthorized {
             cachedKey = nil
-            message = "DeepSeek rejected the API key"
+            problem = "DeepSeek rejected the API key"
         } catch {
             // Static text on purpose: surfacing raw network errors would pipe any future
             // payload-bearing error into the pill (the Antigravity provider follows the
             // same rule for endpoint URLs).
-            message = "DeepSeek unreachable"
+            problem = "DeepSeek unreachable"
         }
 
         guard let balance = lastBalance else {
-            return .unavailable(.deepseek, message: message ?? "Waiting for the first reading")
+            return .unavailable(.deepseek, problem: problem)
         }
         var snapshot = DeepSeekSnapshotMapper.make(balance: balance, ledger: ledger,
                                                    holidays: calendar, now: now)
         // A failed poll keeps the last good reading, dimmed by its age, plus the reason.
         snapshot.fetchedAt = lastFetchedAt
-        if let message { snapshot.statusMessage = message }
+        snapshot.problem = problem
         return snapshot
     }
 
@@ -191,7 +191,7 @@ enum DeepSeekSnapshotMapper {
             },
             source: "api.deepseek.com",
             fetchedAt: now,
-            statusMessage: balance.isAvailable ? nil : "Balance too low for API calls",
+            notice: balance.isAvailable ? nil : "Balance too low for API calls",
             pill: UsagePill(text: Fmt.compactMoney(balance.total, currency: currency), tint: pillTint),
             currency: currency,
             spendObservedAt: ledger.lastSpendAt

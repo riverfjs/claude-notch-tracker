@@ -12,6 +12,7 @@ import Foundation
 @MainActor
 enum ProviderAvailability {
     private static var cache: (providers: Set<UsageProviderID>, at: Date)?
+    private static var staged: Set<UsageProviderID>?
     private static let ttl: TimeInterval = 30
 
     /// Providers that look usable right now, in menu order.
@@ -27,7 +28,10 @@ enum ProviderAvailability {
     /// Forget the cached answer, e.g. after the user installs a CLI while the app is running.
     static func invalidate() { cache = nil }
 
+    static func stageForShowcase(_ providers: Set<UsageProviderID>?) { staged = providers }
+
     private static func usableSet() -> Set<UsageProviderID> {
+        if let staged { return staged }
         if let cache, Date().timeIntervalSince(cache.at) < ttl { return cache.providers }
         let providers = Set(UsageProviderID.allCases.filter(detect))
         cache = (providers, Date())
@@ -46,7 +50,10 @@ enum ProviderAvailability {
         // the executable or at least one conversation store, so the icon click can never
         // land on an empty placeholder the way Codex and DeepSeek never do.
         case .antigravity:
-            AntigravityPaths.executable() != nil || !AntigravityPaths.conversationStores().isEmpty
+            AntigravityPaths.executable() != nil
+                || !AntigravityPaths.conversationStores().isEmpty
+                || !AntigravityPaths.summaryDatabases().isEmpty
+                || AntigravityPaths.desktopAppInstalled
         // A key in the environment or one saved from the menu; the saved one is known from a
         // flag, so this never reads the Keychain.
         case .deepseek: DeepSeekCredentials.isConfigured

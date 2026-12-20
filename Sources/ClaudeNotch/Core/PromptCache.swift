@@ -4,7 +4,7 @@ import Foundation
 ///
 /// This is an estimate: nothing reports a cache's real expiry, so it is derived from the logs. A
 /// model switch or `/compact` can invalidate the cache sooner than this says.
-struct PromptCacheStatus: Equatable, Sendable {
+struct PromptCacheStatus: Equatable, Sendable, Codable {
     let expiresAt: Date
     /// Extra USD, at list price, for rewriting the cached context rather than reading it.
     let rebuildCost: Double

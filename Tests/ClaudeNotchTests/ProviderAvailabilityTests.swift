@@ -38,14 +38,35 @@ import Testing
         }
     }
 
-    @Test func antigravityNeedsEitherTheCLIOrLocalHistory() {
+    @Test func antigravityNeedsCLIHistoryOrDesktopApp() {
         // Either half is useful on its own: the CLI gives quota rings, local stores give the
-        // chart and tiles. A bare ~/.gemini dir is neither: detection must agree with what the
-        // provider actually reads, so empty installs stay out of the icon cycle like
-        // Codex and DeepSeek do.
+        // chart and tiles, and the desktop app indicates Antigravity is installed.
         let expected = AntigravityPaths.executable() != nil
             || !AntigravityPaths.conversationStores().isEmpty
+            || !AntigravityPaths.summaryDatabases().isEmpty
+            || AntigravityPaths.desktopAppInstalled
         #expect(ProviderAvailability.isAvailable(.antigravity) == expected)
+    }
+
+    @Test func codexPathsFindsModernChatGPTBundleAndLocalBin() {
+        let home = URL(fileURLWithPath: "/Users/test")
+        let bundled = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
+        let foundBundled = CodexPaths.executable(
+            environment: [:],
+            home: home,
+            isExecutable: { $0 == bundled },
+            daemonExecutables: []
+        )
+        #expect(foundBundled?.path == bundled)
+
+        let localBin = "/Users/test/.local/bin/codex"
+        let foundLocal = CodexPaths.executable(
+            environment: [:],
+            home: home,
+            isExecutable: { $0 == localBin },
+            daemonExecutables: []
+        )
+        #expect(foundLocal?.path == localBin)
     }
 
     @Test func undetectedProvidersStayOutOfTheCycle() {

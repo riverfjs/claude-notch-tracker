@@ -43,7 +43,7 @@ actor CodexUsageProvider {
                 now: Date()
             )
         } catch {
-            return .unavailable(.codex, message: error.localizedDescription)
+            return .unavailable(.codex, problem: error.localizedDescription)
         }
     }
 }
@@ -106,7 +106,7 @@ struct CodexAccountUsageResponse: Decodable, Sendable {
 struct CodexThreadListResponse: Decodable, Sendable {
     struct Thread: Decodable, Sendable {
         let id: String
-        let cwd: String
+        let cwd: String?
         let name: String?
         let updatedAt: Int
     }
@@ -167,7 +167,11 @@ enum CodexSnapshotMapper {
                                value: turnLabel(turn), subtitle: nil))
         }
 
-        let sessions = threads?.data.prefix(3).map { thread in
+        var seenThreadIDs: Set<String> = []
+        let uniqueThreads = (threads?.data ?? []).filter { thread in
+            seenThreadIDs.insert(thread.id).inserted
+        }
+        let sessions = uniqueThreads.prefix(3).map { thread in
             UsageSessionMetric(
                 id: thread.id,
                 name: threadName(thread),
@@ -175,17 +179,16 @@ enum CodexSnapshotMapper {
                 tokens: nil,
                 last: Date(timeIntervalSince1970: TimeInterval(thread.updatedAt))
             )
-        } ?? []
+        }
 
-        var message: String?
+        var notice: String?
+        var problem: String?
         if spendControlReached(rateLimits) {
-            message = "Spend limit reached"
+            notice = "Spend limit reached"
         } else if account?.account?.type == "apiKey", usage == nil {
-            message = "Account usage requires ChatGPT sign-in"
+            notice = "Account usage requires ChatGPT sign-in"
         } else if !errors.isEmpty, limits.isEmpty || usage == nil {
-            // Surface the first problem whenever a whole section is missing — including partial
-            // failures, where limits render but usage silently didn't (or vice versa).
-            message = errors.sorted { $0.key < $1.key }.first?.value
+            problem = errors.sorted { $0.key < $1.key }.first?.value
         }
 
         return ProviderUsageSnapshot(
@@ -201,7 +204,8 @@ enum CodexSnapshotMapper {
             planName: planName,
             source: "Codex app-server",
             fetchedAt: now,
-            statusMessage: message
+            notice: notice,
+            problem: problem
         )
     }
 
@@ -327,9 +331,21 @@ enum CodexSnapshotMapper {
         let snapshots = [response.rateLimits] + (response.rateLimitsByLimitId?.values.map { $0 } ?? [])
         guard let credits = snapshots.compactMap(\.credits).first else { return nil }
         if credits.unlimited { return "unlimited" }
-        if let balance = credits.balance, !balance.isEmpty,
-           Double(balance).map({ $0 > 0 }) ?? true {   // non-numeric strings pass through as-is
-            return balance
+        if let raw = credits.balance?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            if let amount = Double(raw) {
+                if amount > 0 {
+                    if abs(amount - amount.rounded()) < 0.0001 {
+                        return String(Int(amount.rounded()))
+                    }
+                    if let dot = raw.firstIndex(of: "."), raw.distance(from: raw.index(after: dot), to: raw.endIndex) > 2 {
+                        return String(format: "%.2f", amount)
+                    }
+                    return raw
+                }
+            } else {
+                // non-numeric strings pass through as-is
+                return raw
+            }
         }
         return credits.hasCredits ? "available" : nil
     }
@@ -366,8 +382,11 @@ enum CodexSnapshotMapper {
         if let name = thread.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return name
         }
-        let folder = (thread.cwd as NSString).lastPathComponent
-        return folder.isEmpty ? "Codex task" : folder
+        if let cwd = thread.cwd, !cwd.isEmpty {
+            let folder = (cwd as NSString).lastPathComponent
+            if !folder.isEmpty { return folder }
+        }
+        return "Codex task"
     }
 }
 

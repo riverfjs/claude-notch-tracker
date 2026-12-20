@@ -29,4 +29,62 @@ import Foundation
     @Test func pastDatesClampToZero() {
         #expect(Fmt.until(Date().addingTimeInterval(-500)) == "0m")
     }
+
+    @Test func tokensFormatBillionsMillionsAndThousands() {
+        #expect(Fmt.tokens(42_358_500_000) == "42.4B")
+        #expect(Fmt.tokens(1_541_300_000) == "1.5B")
+        #expect(Fmt.tokens(5_500_000) == "5.5M")
+        #expect(Fmt.tokens(161_000) == "161K")
+        #expect(Fmt.tokens(420) == "420")
+    }
+
+    @Test(arguments: [
+        ("default_claude_max_20x", "Claude Ultra"),
+        ("default_claude_max_5x", "Claude Max"),
+        ("default_claude_ultra", "Claude Ultra"),
+        ("default_claude_pro", "Claude Pro"),
+    ])
+    func legacyPlanTiersMapToCurrentNames(tier: String, expected: String) {
+        #expect(Fmt.planLabel(tier) == expected)
+    }
+
+    @Test func claudePlanNamePrefersDisplayNameAndAvoidsDoublePrefix() {
+        #expect(Fmt.claudePlanName(displayName: "Ultra", tier: "default_claude_max_20x") == "Claude Ultra")
+        #expect(Fmt.claudePlanName(displayName: "Claude Ultra", tier: "default_claude_max_20x") == "Claude Ultra")
+        #expect(Fmt.claudePlanName(displayName: "  ", tier: "default_claude_max_20x") == "Claude Ultra")
+        #expect(Fmt.claudePlanName(displayName: nil, tier: "default_claude_max_5x") == "Claude Max")
+        #expect(Fmt.claudePlanName(displayName: nil, tier: nil) == nil)
+    }
+
+    @Test func ringStateMatchesRoundedPercentThresholds() {
+        #expect(ringState(for: 0.654) == .ok)       // displays 65%
+        #expect(ringState(for: 0.656) == .warn)     // displays 66%
+        #expect(ringState(for: 0.844) == .warn)     // displays 84%
+        #expect(ringState(for: 0.846) == .critical) // displays 85%
+    }
+
+    @Test(arguments: [
+        (0.677, "32% left", RingState.ok),
+        (0.895, "11% left", .warn),
+        (0.91, "9% left", .critical),
+        (1.0, "0% left", .critical),
+        (0.70, "30% left", .warn),
+        (0.69, "31% left", .ok),
+        (0.0, "100% left", .ok),
+    ])
+    func remainingModeLabelsAndStates(used: Double, label: String, state: RingState) {
+        #expect(Fmt.meterPct(used: used, mode: .remaining) == label)
+        #expect(ringState(forUsed: used, mode: .remaining) == state)
+    }
+
+    @Test func usedModeKeepsLegacyReadoutAndThresholds() {
+        #expect(Fmt.meterPct(used: 0.89, mode: .used) == "89%")
+        #expect(Fmt.meterPct(used: 1.0, mode: .used) == "100%")
+        #expect(ringState(forUsed: 0.846, mode: .used) == .critical)
+        #expect(ringState(forUsed: 0.654, mode: .used) == .ok)
+        #expect(displayFraction(forUsed: 1.4, mode: .remaining) == 0)
+        #expect(displayFraction(forUsed: 0.25, mode: .used) == 0.25)
+        #expect(UsageDisplayMode(persisted: nil) == .remaining)
+        #expect(UsageDisplayMode(persisted: "used") == .used)
+    }
 }

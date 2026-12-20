@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var clickMonitor: Any?
     private var fullscreenTimer: Timer?
     private var islandHidden = true   // start "hidden" so the first pass actually shows it
+    private var lastObservedExpanded: Bool?
+    private var lastObservedDropHeight: CGFloat?
+    private var expandedAt: Date = .distantPast
 
     func applicationDidFinishLaunching(_ note: Notification) {
         model.start()
@@ -150,17 +153,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// withObservationTracking fires once, so re-arm after each change to keep tracking
-    /// isExpanded. Only the invisible click-zone is resized here — the window and the pill
-    /// animation are untouched, so nothing jumps.
+    /// isExpanded and dynamic single-page height changes. Guards against unrelated 5s snapshot
+    /// refreshes that leave both unchanged.
     private func observeExpansion() {
+        let expanded = model.isExpanded
+        let dropHeight = model.expandedDropHeight
+        lastObservedExpanded = expanded
+        lastObservedDropHeight = dropHeight
         withObservationTracking {
             _ = model.isExpanded
-            _ = model.expandedDropHeight   // re-sync the click-zone when the session count changes
+            _ = model.expandedDropHeight
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                self.window.updateInteractiveZone()
-                self.updateClickMonitor()
+                let newExpanded = self.model.isExpanded
+                let newDropHeight = self.model.expandedDropHeight
+                if newExpanded, self.lastObservedExpanded != true { self.expandedAt = Date() }
+                if newExpanded != self.lastObservedExpanded || newDropHeight != self.lastObservedDropHeight {
+                    self.window.syncExpansion()
+                    self.updateClickMonitor()
+                }
                 self.observeExpansion()
             }
         }
@@ -171,7 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.isExpanded, clickMonitor == nil {
             clickMonitor = NSEvent.addGlobalMonitorForEvents(
                 matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                    Task { @MainActor in self?.model.isExpanded = false }
+                    Task { @MainActor in
+                        guard let self, Date().timeIntervalSince(self.expandedAt) > 0.15 else { return }
+                        self.model.isExpanded = false
+                    }
                 }
         } else if !model.isExpanded, let m = clickMonitor {
             NSEvent.removeMonitor(m)

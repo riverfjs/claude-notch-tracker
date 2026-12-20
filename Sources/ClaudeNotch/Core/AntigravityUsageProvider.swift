@@ -17,6 +17,26 @@ actor AntigravityUsageProvider {
     /// so neither may run on the cooperative pool where actors live.
     private static let queue = DispatchQueue(label: "antigravity-usage", qos: .utility)
 
+    /// Fast local-only snapshot from SQLite stores (~25ms, no `agy` subprocess) so cold launch
+    /// without cache shows local activity immediately while the full `/usage` fetch runs.
+    func quickLocalSnapshot() async -> ProviderUsageSnapshot {
+        let store = store
+        return await withCheckedContinuation { continuation in
+            Self.queue.async {
+                let hasCLI = AntigravityPaths.executable() != nil
+                let stats = store.scan()
+                continuation.resume(returning: AntigravitySnapshotMapper.make(
+                    quota: nil,
+                    quotaError: nil,
+                    stats: stats,
+                    activeModel: AntigravityPaths.activeModel() ?? stats.latestModel,
+                    now: Date(),
+                    hasCLI: hasCLI
+                ))
+            }
+        }
+    }
+
     /// `force` (Refresh now) clears the CLI backoff so a user who has just signed in doesn't
     /// have to wait it out.
     func fetch(force: Bool = false) async -> ProviderUsageSnapshot {
@@ -25,14 +45,16 @@ actor AntigravityUsageProvider {
         let store = store
         let snapshot: ProviderUsageSnapshot = await withCheckedContinuation { continuation in
             Self.queue.async {
-                let quota = skipCLI ? nil : Result { try AntigravityCLI.usage() }
+                let hasCLI = AntigravityPaths.executable() != nil
+                let quota = (skipCLI || !hasCLI) ? nil : Result { try AntigravityCLI.usage() }
                 let stats = store.scan()
                 continuation.resume(returning: AntigravitySnapshotMapper.make(
                     quota: quota.flatMap { try? $0.get() },
                     quotaError: quota?.failureMessage,
                     stats: stats,
-                    activeModel: AntigravityPaths.activeModel(),
-                    now: Date()
+                    activeModel: AntigravityPaths.activeModel() ?? stats.latestModel,
+                    now: Date(),
+                    hasCLI: hasCLI
                 ))
             }
         }
@@ -233,7 +255,8 @@ enum AntigravitySnapshotMapper {
         quotaError: String?,
         stats: AntigravityLocalStats,
         activeModel: String?,
-        now: Date
+        now: Date,
+        hasCLI: Bool = true
     ) -> ProviderUsageSnapshot {
         let groups = quota?.command?.data?.groups ?? []
         let ordered = order(groups, preferring: activeModel)
@@ -273,11 +296,11 @@ enum AntigravitySnapshotMapper {
                                    cost: nil, tokens: $0.tokens, last: $0.last)
             }
 
-        var message: String?
-        if limits.isEmpty {
-            // Say why the rings are blank; without this the panel just looks broken.
-            message = quotaError ?? "Antigravity quota unavailable"
-        }
+        let isDesktopOnly = !hasCLI && !stats.isEmpty
+        let notice: String? = limits.isEmpty && isDesktopOnly
+            ? "Desktop local usage · install agy CLI for quota" : nil
+        let problem: String? = limits.isEmpty && !isDesktopOnly
+            ? quotaError ?? "Antigravity quota unavailable" : nil
 
         return ProviderUsageSnapshot(
             provider: .antigravity,
@@ -294,9 +317,10 @@ enum AntigravitySnapshotMapper {
             sessions: Array(sessions),
             alternateSessionsTitle: "all-time · top projects",
             alternateSessions: topProjects(stats),
-            source: "agy CLI",
+            source: isDesktopOnly ? "Antigravity desktop" : "agy CLI",
             fetchedAt: limits.isEmpty ? nil : now,
-            statusMessage: message
+            notice: notice,
+            problem: problem
         )
     }
 
@@ -376,10 +400,11 @@ enum AntigravitySnapshotMapper {
         }
     }
 
+    private static let fractionalISO8601 = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let plainISO8601 = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+
     private static func date(fromISO8601 raw: String) -> Date? {
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return withFraction.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+        (try? fractionalISO8601.parse(raw)) ?? (try? plainISO8601.parse(raw))
     }
 
     // MARK: local stats

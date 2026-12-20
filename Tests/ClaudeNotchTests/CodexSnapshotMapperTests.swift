@@ -72,7 +72,8 @@ import Testing
         #expect(snapshot.planName == "Codex Plus")
         #expect(snapshot.stats.first(where: { $0.id == "credits" })?.value == "12.50")
         #expect(snapshot.sessions.first?.name == "Provider abstraction")
-        #expect(snapshot.statusMessage == nil)
+        #expect(snapshot.notice == nil)
+        #expect(snapshot.problem == nil)
     }
 
     @Test func keepsTopLevelSnapshotAndAppendsDistinctBuckets() throws {
@@ -171,7 +172,8 @@ import Testing
         #expect(snapshot.limits.map(\.label) == ["Monthly"])
         #expect(snapshot.stats.first(where: { $0.id == "peak-day" })?.value == Fmt.tokens(501_548_755))
         #expect(snapshot.stats.first(where: { $0.id == "longest-task" })?.value == "15h 14m")
-        #expect(snapshot.statusMessage == "Spend limit reached")
+        #expect(snapshot.notice == "Spend limit reached")
+        #expect(snapshot.problem == nil)
         let ids = snapshot.stats.map(\.id)
         #expect(!ids.contains("credits"))   // zero balance: no dead-weight credits tile
         // Spare stats stay behind the important ones so a six-slot grid drops them first.
@@ -258,7 +260,8 @@ import Testing
             now: Date()
         )
 
-        #expect(snapshot.statusMessage == "Account usage requires ChatGPT sign-in")
+        #expect(snapshot.notice == "Account usage requires ChatGPT sign-in")
+        #expect(snapshot.problem == nil)
         #expect(snapshot.todayCost == nil)
         #expect(snapshot.lifetimeCost == nil)
     }
@@ -286,6 +289,40 @@ import Testing
 
         #expect(snapshot.sessions.first?.name == "notch")
         #expect(snapshot.sessions.first?.name != "Confidential prompt content")
+    }
+
+    @Test func deduplicatesThreadIDsHandlesNilCwdAndFormatsCreditBalance() throws {
+        let rateLimits = try decode(CodexRateLimitsResponse.self, json: """
+        {
+          "rateLimits": {
+            "credits": {"balance": "473.4893725000", "hasCredits": true, "unlimited": false},
+            "limitId": "codex",
+            "primary": {"usedPercent": 100, "windowDurationMins": 10080, "resetsAt": 1797901728}
+          },
+          "rateLimitsByLimitId": null
+        }
+        """)
+        let threads = try decode(CodexThreadListResponse.self, json: """
+        {
+          "data": [
+            {"id": "dup-1", "cwd": null, "name": "Newest Task", "updatedAt": 1784552400},
+            {"id": "dup-1", "cwd": "/Users/example/old", "name": "Duplicate Entry", "updatedAt": 1784552300},
+            {"id": "uniq-2", "cwd": null, "name": null, "updatedAt": 1784552200}
+          ]
+        }
+        """)
+
+        let snapshot = CodexSnapshotMapper.make(
+            account: nil,
+            rateLimits: rateLimits,
+            usage: nil,
+            threads: threads,
+            now: Date()
+        )
+
+        #expect(snapshot.stats.first(where: { $0.id == "credits" })?.value == "473.49")
+        #expect(snapshot.sessions.map(\.id) == ["dup-1", "uniq-2"])
+        #expect(snapshot.sessions.map(\.name) == ["Newest Task", "Codex task"])
     }
 
     private func decode<T: Decodable>(_ type: T.Type, json: String) throws -> T {

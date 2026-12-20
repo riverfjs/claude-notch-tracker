@@ -14,6 +14,22 @@ enum AntigravityPaths {
         ].filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    /// Whether the Antigravity desktop application bundle is installed.
+    static var desktopAppInstalled: Bool {
+        let fm = FileManager.default
+        return [
+            "/Applications/Antigravity.app",
+            home.appendingPathComponent("Applications/Antigravity.app").path,
+        ].contains(where: fm.fileExists(atPath:))
+    }
+
+    /// Summary databases present under Antigravity's data roots.
+    static func summaryDatabases() -> [URL] {
+        dataDirectories
+            .map { $0.appendingPathComponent("conversation_summaries.db") }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     /// Every per-conversation store, across all roots.
     static func conversationStores() -> [URL] {
         dataDirectories.flatMap { root -> [URL] in
@@ -47,13 +63,28 @@ enum AntigravityPaths {
     /// Only ever launched with fixed arguments and never through a shell — and as with
     /// `CODEX_NOTCH_BINARY`, the environment override must only be pointed at a trusted binary.
     static func executable() -> URL? {
-        let environment = ProcessInfo.processInfo.environment
+        executable(
+            environment: ProcessInfo.processInfo.environment,
+            home: home,
+            isExecutable: FileManager.default.isExecutableFile(atPath:)
+        )
+    }
+
+    static func executable(
+        environment: [String: String],
+        home: URL,
+        isExecutable: (String) -> Bool
+    ) -> URL? {
         var candidates: [String] = []
         if let configured = environment["ANTIGRAVITY_NOTCH_BINARY"], !configured.isEmpty {
             candidates.append(configured)
         }
         candidates += [
             home.appendingPathComponent(".local/bin/agy").path,
+            home.appendingPathComponent(".gemini/antigravity-cli/bin/agy").path,
+            home.appendingPathComponent(".gemini/antigravity/bin/agy").path,
+            "/Applications/Antigravity.app/Contents/Resources/bin/agy",
+            home.appendingPathComponent("Applications/Antigravity.app/Contents/Resources/bin/agy").path,
             "/opt/homebrew/bin/agy",
             "/usr/local/bin/agy",
         ]
@@ -61,7 +92,7 @@ enum AntigravityPaths {
             candidates += path.split(separator: ":").map { "\($0)/agy" }
         }
         return candidates
-            .first(where: FileManager.default.isExecutableFile(atPath:))
+            .first(where: isExecutable)
             .map { URL(fileURLWithPath: $0) }
     }
 }

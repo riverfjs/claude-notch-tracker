@@ -1,6 +1,6 @@
 import Foundation
 
-enum UsageProviderID: String, CaseIterable, Identifiable, Sendable {
+enum UsageProviderID: String, CaseIterable, Identifiable, Sendable, Codable {
     case claude
     case codex
     case antigravity
@@ -23,9 +23,9 @@ enum UsageProviderID: String, CaseIterable, Identifiable, Sendable {
     var setupHint: String {
         switch self {
         case .claude: "Sign in to Claude to see usage here"
-        case .codex: "Install the Codex CLI to track usage here"
-        case .antigravity: "Install the Antigravity CLI to track usage here"
-        case .deepseek: "Add a DeepSeek API key from the right-click menu"
+        case .codex: "Install ChatGPT/Codex desktop or the Codex CLI to track usage here"
+        case .antigravity: "Install Antigravity desktop or the agy CLI to track usage here"
+        case .deepseek: "Add a DeepSeek API key from the gear in the open card"
         case .opencodeGo: "Use opencode locally or sign in to opencode.ai in your browser"
         }
     }
@@ -41,7 +41,7 @@ enum UsageProviderID: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-struct UsageLimitMetric: Equatable, Sendable, Identifiable {
+struct UsageLimitMetric: Equatable, Sendable, Identifiable, Codable {
     let id: String
     let label: String
     let usedFraction: Double?
@@ -57,11 +57,11 @@ struct UsageLimitMetric: Equatable, Sendable, Identifiable {
 
 /// Colour for a value that carries a state of its own rather than a usage fraction, e.g.
 /// DeepSeek's peak/off-peak phase. Matches the ring's ok/warn/critical palette.
-enum UsageTint: Equatable, Sendable {
+enum UsageTint: Equatable, Sendable, Codable {
     case ok, warn, critical
 }
 
-struct UsageStatMetric: Equatable, Sendable, Identifiable {
+struct UsageStatMetric: Equatable, Sendable, Identifiable, Codable {
     let id: String
     let label: String
     let value: String
@@ -71,12 +71,12 @@ struct UsageStatMetric: Equatable, Sendable, Identifiable {
 
 /// What the closed pill shows for a provider with no usage fraction to ring: a short value (a
 /// balance) and a status dot in place of the ring.
-struct UsagePill: Equatable, Sendable {
+struct UsagePill: Equatable, Sendable, Codable {
     let text: String
     let tint: UsageTint
 }
 
-struct UsageSessionMetric: Equatable, Sendable, Identifiable {
+struct UsageSessionMetric: Equatable, Sendable, Identifiable, Codable {
     let id: String
     let name: String
     let cost: Double?
@@ -88,14 +88,14 @@ struct UsageSessionMetric: Equatable, Sendable, Identifiable {
 
 /// One day of activity for the week chart. `cost` set (Claude's local logs) makes the chart
 /// render dollars; otherwise it renders `tokens` (Codex's account feed).
-struct DailyUsagePoint: Equatable, Sendable, Identifiable {
+struct DailyUsagePoint: Equatable, Sendable, Identifiable, Codable {
     let date: Date
     let tokens: Int
     var cost: Double? = nil
     var id: Date { date }
 }
 
-struct ProviderUsageSnapshot: Equatable, Sendable {
+struct ProviderUsageSnapshot: Equatable, Sendable, Codable {
     let provider: UsageProviderID
     var limits: [UsageLimitMetric] = []
     var stats: [UsageStatMetric] = []
@@ -120,7 +120,8 @@ struct ProviderUsageSnapshot: Equatable, Sendable {
     var renewsAt: Date?
     var source: String?
     var fetchedAt: Date?
-    var statusMessage: String?
+    var notice: String?
+    var problem: String?
     /// Replaces the closed pill's percent + ring (DeepSeek's balance + pricing phase).
     var pill: UsagePill?
     /// ISO code for every money figure in this snapshot; nil = USD (Claude's local logs).
@@ -150,7 +151,7 @@ struct ProviderUsageSnapshot: Equatable, Sendable {
         return now.timeIntervalSince(fetchedAt) > interval
     }
 
-    static func unavailable(_ provider: UsageProviderID, message: String? = nil) -> Self {
-        ProviderUsageSnapshot(provider: provider, statusMessage: message)
+    static func unavailable(_ provider: UsageProviderID, notice: String? = nil, problem: String? = nil) -> Self {
+        ProviderUsageSnapshot(provider: provider, notice: notice, problem: problem)
     }
 }

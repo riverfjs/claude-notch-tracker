@@ -1,8 +1,5 @@
 import AppKit
 
-/// The right-click menu's "DeepSeek API Key…": a secure field that saves the key to the login
-/// Keychain, or removes the saved one. There is no settings window to put this in, and a key is
-/// a one-off, so a modal alert is enough.
 @MainActor
 enum DeepSeekKeyPrompt {
     static func run(onChange: @escaping @MainActor () -> Void) {

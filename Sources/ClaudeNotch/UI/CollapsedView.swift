@@ -8,6 +8,15 @@ enum Fmt {
     static func pct(_ fraction: Double) -> String {
         "\(Int((fraction * 100).rounded()))%"
     }
+    /// Meter readout for the chosen mode: "32% left" (remaining) or "68%" (used).
+    static func meterPct(used: Double, mode: UsageDisplayMode) -> String {
+        switch mode {
+        case .remaining:
+            return "\(leftPercent(forUsed: used))% left"
+        case .used:
+            return pct(used)
+        }
+    }
     /// "40m" / "1h 10m" / "4d 17h" — time remaining. Under an hour it drops the hours entirely:
     /// a limit tile showing "resets in 0h 40m" wastes its width on a zero.
     static func until(_ date: Date) -> String {
@@ -36,9 +45,10 @@ enum Fmt {
     }
     static func tokens(_ n: Int) -> String {
         switch n {
-        case 1_000_000...: return String(format: "%.1fM", Double(n) / 1_000_000)
-        case 1_000...:     return String(format: "%.0fK", Double(n) / 1_000)
-        default:           return "\(n)"
+        case 1_000_000_000...: return String(format: "%.1fB", Double(n) / 1_000_000_000)
+        case 1_000_000...:     return String(format: "%.1fM", Double(n) / 1_000_000)
+        case 1_000...:         return String(format: "%.0fK", Double(n) / 1_000)
+        default:               return "\(n)"
         }
     }
     static func usd(_ v: Double) -> String { String(format: "$%.2f", v) }
@@ -84,23 +94,88 @@ enum Fmt {
         return f.string(from: NSNumber(value: Double(minor) / 100)) ?? String(format: "%.2f %@", Double(minor) / 100, currency)
     }
 
-    /// "default_claude_max_5x" -> "Claude Max 5x"; "…_pro" -> "Claude Pro".
+    /// Maps legacy internal tier IDs to current official Claude plan names (Oct 2026 rename:
+    /// Max 20x → Ultra, Max 5x → Max).
     static func planLabel(_ raw: String) -> String {
-        var s = raw.replacingOccurrences(of: "default_", with: "")
-                   .replacingOccurrences(of: "claude_", with: "")
-        if s.hasPrefix("max_") {
-            s = s.replacingOccurrences(of: "max_", with: "")
-            return "Claude Max \(s)"          // "5x"
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let s = lower.replacingOccurrences(of: "default_", with: "")
+                     .replacingOccurrences(of: "claude_", with: "")
+        switch s {
+        case "max_20x", "ultra":
+            return "Claude Ultra"
+        case "max_5x", "max":
+            return "Claude Max"
+        default:
+            if s.hasPrefix("max_") {
+                let suffix = String(s.dropFirst(4))
+                return "Claude Max \(suffix)"
+            }
+            return "Claude " + s.replacingOccurrences(of: "_", with: " ").capitalized
         }
-        return "Claude " + s.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    /// Prefers `oauthAccount.planDisplayName` (e.g. "Ultra") over legacy `organizationRateLimitTier`.
+    static func claudePlanName(displayName: String?, tier: String?) -> String? {
+        if let raw = displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            return raw.lowercased().hasPrefix("claude ") ? raw : "Claude \(raw)"
+        }
+        if let tier = tier?.trimmingCharacters(in: .whitespacesAndNewlines), !tier.isEmpty {
+            return planLabel(tier)
+        }
+        return nil
     }
 }
 
-/// Ring colour thresholds for a usage fraction (0…1 consumed).
-func ringState(for used: Double) -> RingState {
-    switch used {
-    case ..<0.66: return .ok
-    case ..<0.85: return .warn
-    default:      return .critical
+/// Whether meters show what's left (matches the Codex / Antigravity desktop apps) or what's used.
+enum UsageDisplayMode: String, CaseIterable, Identifiable, Sendable {
+    case remaining
+    case used
+    var id: String { rawValue }
+    init(persisted raw: String?) {
+        self = raw == "used" ? .used : .remaining
     }
+    var displayName: String {
+        switch self {
+        case .remaining: "Remaining %"
+        case .used: "Used %"
+        }
+    }
+}
+
+/// The 0...1 fraction a ring / bar should fill for the given mode.
+func displayFraction(forUsed used: Double, mode: UsageDisplayMode) -> Double {
+    let clamped = max(0, min(1, used))
+    return mode == .remaining ? 1 - clamped : clamped
+}
+
+/// Rounded whole-percent remaining. The epsilon keeps exact halves (0.895 used → 10.5 left, which
+/// binary floating point stores as 10.4999…) rounding half-up to 11 instead of down to 10.
+func leftPercent(forUsed used: Double) -> Int {
+    Int((displayFraction(forUsed: used, mode: .remaining) * 100 + 1e-9).rounded())
+}
+
+/// Ring & bar colour thresholds derived from the rounded integer percent shown by `Fmt.meterPct`
+/// so the displayed digit never contradicts its status color.
+/// Remaining: >30% left ok, 10–30% warn, <10% critical. Used: <66% ok, 66–84% warn, ≥85% critical.
+func ringState(forUsed used: Double, mode: UsageDisplayMode) -> RingState {
+    switch mode {
+    case .remaining:
+        let leftPct = leftPercent(forUsed: used)
+        switch leftPct {
+        case 31...: return .ok
+        case 10...30: return .warn
+        default: return .critical
+        }
+    case .used:
+        let usedPct = Int((max(0, min(1, used)) * 100).rounded())
+        switch usedPct {
+        case ..<66: return .ok
+        case ..<85: return .warn
+        default: return .critical
+        }
+    }
+}
+
+func ringState(for used: Double) -> RingState {
+    ringState(forUsed: used, mode: .used)
 }

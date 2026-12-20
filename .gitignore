@@ -4,3 +4,4 @@ dist/
 *.xcodeproj
 DerivedData/
 docs/superpowers/
+.agy-handoff/
