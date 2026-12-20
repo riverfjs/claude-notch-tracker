@@ -135,3 +135,53 @@ struct ShowcaseArrow: Shape {
         return path
     }
 }
+
+struct ShowcaseChip: View {
+    static let size: CGFloat = 60
+
+    let provider: UsageProviderID
+
+    var body: some View {
+        icon
+            .frame(width: 28, height: 28)
+            .frame(width: Self.size, height: Self.size)
+            .background(UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
+                .fill(Color.black))
+            .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch provider {
+        case .claude: AvatarView(style: .clawd, active: false)
+        case .codex: CodexMarkFrame(animation: .spin, frame: 0, active: false)
+        default: ProviderGlyph(provider: provider, size: 28).foregroundStyle(Color.white)
+        }
+    }
+}
+
+struct ShowcaseCodexPair: View {
+    static let size = CGSize(width: 360, height: 190)
+
+    let frame: Double
+
+    var body: some View {
+        HStack(spacing: 72) {
+            mark(.spin, title: "Spin")
+            mark(.hello, title: "Hello")
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.black))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func mark(_ animation: CodexMarkAnimation, title: String) -> some View {
+        VStack(spacing: 18) {
+            CodexMarkFrame(animation: animation, frame: frame)
+                .frame(width: 84, height: 84)
+                .foregroundStyle(Color.white)
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.6))
+        }
+    }
+}

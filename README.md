@@ -108,13 +108,13 @@ Command Line Tools. How releases are built, signed and published is in [Releasin
 Only providers installed on your Mac appear. Click the left icon to cycle through them, or let the
 island rotate on its own every 10 s, 30 s or minute (it holds still while the card is open).
 
-| | Provider | What you see | Where it comes from |
-|:-:|---|---|---|
-| <img src="docs/readme/chip-claude.png" width="32" alt=""> | **Claude** | 5-hour, 7-day and Fable weekly limits, credits, today's cost with a projection for tonight, named sessions, all-time projects | A Claude Code status line that writes `~/.claude/notch-usage.json` (no requests), then Claude Desktop, a browser signed in to claude.ai, or the Claude Code CLI login. Cost and tokens from your local `~/.claude` logs |
-| <img src="docs/readme/chip-codex.png" width="32" alt=""> | **Codex** | Rate-limit windows, token totals, credits, plan, recent tasks, 7-day token chart | The official local `codex app-server` interface |
-| <img src="docs/readme/chip-antigravity.png" width="32" alt=""> | **Antigravity** | Quota windows, tokens, models, projects, week chart | The `agy` CLI's read-only `/usage` command (spends no quota), plus its local conversation stores |
-| <img src="docs/readme/chip-deepseek.png" width="32" alt=""> | **DeepSeek** | Balance, peak or off-peak pricing right now, spend today and this week | Your DeepSeek API key. Spend is observed from the balance going down, and labelled so |
-| <img src="docs/readme/chip-opencodego.png" width="32" alt=""> | **opencode-go** | 5-hour, weekly and monthly meters, renewals, Zen balance, sessions | Your opencode.ai browser session, with local history as the fallback |
+| Provider | What you see | Where it comes from |
+|---|---|---|
+| <img src="docs/readme/chip-claude.png" width="32" alt="" /><br/>**Claude** | 5-hour, 7-day and Fable weekly limits, credits, today's cost with a projection for tonight, named sessions, all-time projects | A Claude Code status line that writes `~/.claude/notch-usage.json` (no requests), then Claude Desktop, a browser signed in to claude.ai, or the Claude Code CLI login. Cost and tokens from your local `~/.claude` logs |
+| <img src="docs/readme/chip-codex.png" width="32" alt="" /><br/>**Codex** | Rate-limit windows, token totals, credits, plan, recent tasks, 7-day token chart | The official local `codex app-server` interface |
+| <img src="docs/readme/chip-antigravity.png" width="32" alt="" /><br/>**Antigravity** | Quota windows, tokens, models, projects, week chart | The `agy` CLI's read-only `/usage` command (spends no quota), plus its local conversation stores |
+| <img src="docs/readme/chip-deepseek.png" width="32" alt="" /><br/>**DeepSeek** | Balance, peak or off-peak pricing right now, spend today and this week | Your DeepSeek API key. Spend is observed from the balance going down, and labelled so |
+| <img src="docs/readme/chip-opencodego.png" width="32" alt="" /><br/>**opencode-go** | 5-hour, weekly and monthly meters, renewals, Zen balance, sessions | Your opencode.ai browser session, with local history as the fallback |
 
 ## Features
 
@@ -150,7 +150,8 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
 - **Codex, as in the Codex app.** The mark plays the Codex app's new-chat animations: Spin turns the
   outline while the cursor blinks, Hello turns it a quarter at a time while the prompt flickers
   through symbols like `=<` and `</>`. Pick one, or let it alternate at random, under *Codex
-  icon* in the settings. It speeds up as a limit nears and holds still at one.
+  icon* in the settings. It speeds up as a limit nears and holds still at one.<br/>
+  <img src="docs/readme/codex-mark.gif" width="360" alt="The Codex mark's two animations side by side: Spin turns the outline while the cursor blinks, Hello turns it a quarter at a time while the prompt flickers through symbols such as =&lt; and &lt;/&gt;" />
 - **Hide in full screen.** An opt-in toggle tucks the island into the notch while a full-screen
   app owns the display, then slides it back on exit.
 - **Zero fuss.** It draws its own notch on non-notch Macs, updates itself, and keeps every option

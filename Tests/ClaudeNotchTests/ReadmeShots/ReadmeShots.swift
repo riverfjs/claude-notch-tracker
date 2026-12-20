@@ -95,6 +95,35 @@ struct ReadmeShots {
         ProviderAvailability.stageForShowcase(nil)
     }
 
+    @Test func chips() throws {
+        for provider in UsageProviderID.allCases {
+            let renderer = ImageRenderer(content: ShowcaseChip(provider: provider))
+            renderer.scale = 2
+            guard let image = renderer.cgImage else { preconditionFailure("chip for \(provider) did not render") }
+            try writePNG(FrameImage(image: image), to: output.appendingPathComponent("chip-\(provider.rawValue.lowercased()).png"))
+        }
+    }
+
+    @Test func codexMark() throws {
+        let dir = output.appendingPathComponent("codex-mark")
+        try? FileManager.default.removeItem(at: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let framesPerSecond = 25.0
+        let count = Int(CodexMarkMotion.cycleFrames / CodexMarkMotion.framesPerSecond * framesPerSecond)
+        var list = "ffconcat version 1.0\n"
+        for index in 0..<count {
+            let frame = Double(index) * CodexMarkMotion.framesPerSecond / framesPerSecond
+            let renderer = ImageRenderer(content: ShowcaseCodexPair(frame: frame))
+            renderer.scale = 2
+            guard let image = renderer.cgImage else { preconditionFailure("codex frame \(index) did not render") }
+            let name = String(format: "f%05d.png", index)
+            try writePNG(FrameImage(image: image), to: dir.appendingPathComponent(name))
+            list += "file '\(name)'\nduration \(1 / framesPerSecond)\n"
+        }
+        list += "file '" + String(format: "f%05d.png", count - 1) + "'\n"
+        try list.write(to: dir.appendingPathComponent("frames.ffconcat"), atomically: true, encoding: .utf8)
+    }
+
     @Test func transparency() async throws {
         let model = try stagedModel()
         model.isExpanded = true

@@ -158,7 +158,8 @@ which stage made-up snapshots (`AppModel.stageShowcase`, built with each provide
 where one exists) and render `IslandView` in an off-screen window, so nothing appears on the
 desktop and no screen capture permission is needed. GIF frames are captured as fast as rendering
 allows (about 15 frames per second during animations), stamped with their real time and timed by
-ffmpeg. Because of the missing glass pass these views render with `IslandRendering.snapshot`:
+ffmpeg. The provider chips and the Codex mark GIF need no live capture: they are drawn frame by
+frame from `CodexMarkMotion` with `ImageRenderer`, at exactly 25 frames per second. Because of the missing glass pass these views render with `IslandRendering.snapshot`:
 
 - the island's glass becomes the black gradient over a thin highlight along the edge;
 - the header buttons get a translucent circle with a light rim;

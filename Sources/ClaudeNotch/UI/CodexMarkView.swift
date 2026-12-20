@@ -342,22 +342,31 @@ struct CodexMarkView: View {
     var style: CodexIconStyle
 
     var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { timeline in
+            let position = CodexMarkMotion.position(at: timeline.date.timeIntervalSinceReferenceDate, urgency: urgency)
+            CodexMarkFrame(animation: CodexMarkMotion.animation(forCycle: position.cycle, style: style),
+                           frame: position.frame, active: active)
+        }
+    }
+
+}
+
+struct CodexMarkFrame: View {
+    let animation: CodexMarkAnimation
+    let frame: Double
+    var active = true
+
+    var body: some View {
         GeometryReader { geo in
             let width = min(geo.size.width, geo.size.height) * CodexMarkGeometry.lineWidth
             let stroke = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { timeline in
-                let position = CodexMarkMotion.position(at: timeline.date.timeIntervalSinceReferenceDate,
-                                                        urgency: urgency)
-                let animation = CodexMarkMotion.animation(forCycle: position.cycle, style: style)
-                let state = active ? CodexMarkMotion.glyphs(animation, frame: position.frame)
-                    : .prompt(cursorVisible: true)
-                ZStack {
-                    CodexBlossom(strokeWidth: width)
-                        .stroke(Color.primary, style: stroke)
-                        .rotationEffect(active ? CodexMarkMotion.rotation(animation, frame: position.frame) : .zero)
-                    CodexStrokes(lines: Self.lines(for: state))
-                        .stroke(Color.primary, style: stroke)
-                }
+            let state = active ? CodexMarkMotion.glyphs(animation, frame: frame) : .prompt(cursorVisible: true)
+            ZStack {
+                CodexBlossom(strokeWidth: width)
+                    .stroke(Color.primary, style: stroke)
+                    .rotationEffect(active ? CodexMarkMotion.rotation(animation, frame: frame) : .zero)
+                CodexStrokes(lines: Self.lines(for: state))
+                    .stroke(Color.primary, style: stroke)
             }
         }
         .aspectRatio(1, contentMode: .fit)
