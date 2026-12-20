@@ -38,7 +38,7 @@ below has the one extra step that takes.
 
 ## Install
 
-1. **Download** `ClaudeNotch.zip` from the [latest release](https://github.com/riverfjs/claude-notch-tracker/releases/latest), unzip it and drag `Claude Notch.app` to Applications.
+1. **Download** from the [latest release](https://github.com/riverfjs/claude-notch-tracker/releases/latest): `ClaudeNotch-arm64.zip` for Apple Silicon or `ClaudeNotch-x86_64.zip` for Intel (Apple menu → About This Mac shows which you have). Unzip it and drag `Claude Notch.app` to Applications.
 2. **Clear the download flag.** Releases aren't notarized yet, so macOS won't open the app until you run this once:
    ```bash
    xattr -cr "/Applications/Claude Notch.app"
@@ -58,7 +58,7 @@ opencode-go account.
 git clone https://github.com/riverfjs/claude-notch-tracker
 cd claude-notch-tracker
 swift run ClaudeNotch        # dev run
-bash scripts/make-app.sh     # builds dist/Claude Notch.app + a shareable zip
+bash scripts/make-app.sh     # builds dist/<arch>/Claude Notch.app and dist/ClaudeNotch-<arch>.zip for arm64 and x86_64
 bash scripts/readme-shots.sh # re-renders the README images from demo data (needs ffmpeg)
 ```
 
