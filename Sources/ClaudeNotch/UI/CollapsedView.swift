@@ -17,6 +17,11 @@ enum Fmt {
             return pct(used)
         }
     }
+    static func pillReadings(_ limits: [UsageLimitMetric], mode: UsageDisplayMode) -> [String] {
+        limits.map { limit in
+            "\(limit.label): \(limit.usedFraction.map { meterPct(used: $0, mode: mode) } ?? "—")"
+        }
+    }
     /// "40m" / "1h 10m" / "4d 17h" — time remaining. Under an hour it drops the hours entirely:
     /// a limit tile showing "resets in 0h 40m" wastes its width on a zero.
     static func until(_ date: Date) -> String {
@@ -154,21 +159,24 @@ func leftPercent(forUsed used: Double) -> Int {
     Int((displayFraction(forUsed: used, mode: .remaining) * 100 + 1e-9).rounded())
 }
 
-/// Ring & bar colour thresholds derived from the rounded integer percent shown by `Fmt.meterPct`
-/// so the displayed digit never contradicts its status color.
-/// Remaining: >30% left ok, 10–30% warn, <10% critical. Used: <66% ok, 66–84% warn, ≥85% critical.
+func shownPercent(forUsed used: Double, mode: UsageDisplayMode) -> Int {
+    switch mode {
+    case .remaining: leftPercent(forUsed: used)
+    case .used: Int((max(0, min(1, used)) * 100).rounded())
+    }
+}
+
 func ringState(forUsed used: Double, mode: UsageDisplayMode) -> RingState {
+    let percent = shownPercent(forUsed: used, mode: mode)
     switch mode {
     case .remaining:
-        let leftPct = leftPercent(forUsed: used)
-        switch leftPct {
+        switch percent {
         case 31...: return .ok
         case 10...30: return .warn
         default: return .critical
         }
     case .used:
-        let usedPct = Int((max(0, min(1, used)) * 100).rounded())
-        switch usedPct {
+        switch percent {
         case ..<66: return .ok
         case ..<85: return .warn
         default: return .critical

@@ -276,7 +276,8 @@ enum CodexSnapshotMapper {
             id: "\(prefix)-\(kind)",
             label: label,
             usedFraction: Double(window.usedPercent) / 100,
-            resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+            group: prefix
         )
     }
 

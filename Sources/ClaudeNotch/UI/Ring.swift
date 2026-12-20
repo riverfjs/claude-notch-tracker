@@ -10,12 +10,7 @@ struct Ring: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var color: Color {
-        let isDark = colorScheme == .dark
-        switch state {
-        case .ok: return isDark ? Color(red: 0.36, green: 0.80, blue: 0.48) : Color(red: 0.14, green: 0.58, blue: 0.30)
-        case .warn: return isDark ? Color(red: 0.96, green: 0.70, blue: 0.20) : Color(red: 0.82, green: 0.50, blue: 0.04)
-        case .critical: return isDark ? Color(red: 0.92, green: 0.34, blue: 0.34) : Color(red: 0.85, green: 0.22, blue: 0.22)
-        }
+        state.tint.color(isDark: colorScheme == .dark)
     }
 
     var body: some View {
@@ -43,6 +38,80 @@ struct Ring: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
             }
+        }
+    }
+}
+
+extension RingState {
+    var tint: UsageTint {
+        switch self {
+        case .ok: .ok
+        case .warn: .warn
+        case .critical: .critical
+        }
+    }
+}
+
+struct PillRingGeometry: Equatable {
+    let diameter: CGFloat
+    let lineWidth: CGFloat
+    let gap: CGFloat
+
+    init(count: Int) {
+        precondition((1...PillRings.maxRings).contains(count), "no ring geometry for \(count) rings")
+        switch count {
+        case 1: (diameter, lineWidth, gap) = (16, 2.4, 0)
+        default: (diameter, lineWidth, gap) = (18, 2.3, 1.1)
+        }
+    }
+
+    func diameter(ofRing index: Int) -> CGFloat {
+        diameter - 2 * CGFloat(index) * (lineWidth + gap)
+    }
+}
+
+struct PillRings: View {
+    nonisolated static let maxRings = 2
+
+    let limits: [UsageLimitMetric]
+    let mode: UsageDisplayMode
+
+    nonisolated static func windows(from limits: [UsageLimitMetric]) -> [UsageLimitMetric] {
+        guard let lead = limits.first else { return [] }
+        return [lead] + (tightest(Array(limits.dropFirst())).map { [$0] } ?? [])
+    }
+
+    nonisolated static func tightest(_ limits: [UsageLimitMetric]) -> UsageLimitMetric? {
+        let read = limits.filter { $0.usedFraction != nil }
+        guard let first = read.first else { return limits.first }
+        return read.dropFirst().reduce(first) { best, next in
+            (next.usedFraction ?? 0) > (best.usedFraction ?? 0) ? next : best
+        }
+    }
+
+    var body: some View {
+        let windows = Self.windows(from: limits)
+        let geometry = PillRingGeometry(count: max(1, windows.count))
+        ZStack {
+            if windows.isEmpty {
+                Ring(fraction: 0, state: .ok, lineWidth: geometry.lineWidth, showTrackTint: false)
+            }
+            ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
+                ring(for: window, lineWidth: geometry.lineWidth)
+                    .frame(width: geometry.diameter(ofRing: index), height: geometry.diameter(ofRing: index))
+            }
+        }
+        .frame(width: geometry.diameter, height: geometry.diameter)
+        .animation(.easeInOut(duration: 0.3), value: windows)
+    }
+
+    @ViewBuilder private func ring(for window: UsageLimitMetric, lineWidth: CGFloat) -> some View {
+        if let used = window.usedFraction {
+            Ring(fraction: displayFraction(forUsed: used, mode: mode),
+                 state: ringState(forUsed: used, mode: mode),
+                 lineWidth: lineWidth)
+        } else {
+            Ring(fraction: 0, state: .ok, lineWidth: lineWidth, showTrackTint: false)
         }
     }
 }

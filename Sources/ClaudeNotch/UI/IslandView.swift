@@ -299,7 +299,6 @@ struct IslandView: View {
     private var layout: IslandLayout.Plan { IslandLayout.plan(for: provider) }
     private var dropHeight: CGFloat { model.expandedDropHeight }
     private var expanded: Bool { model.isExpanded }
-    private var used: Double { model.pillUsage ?? 0 }
 
     var body: some View {
         let shape = NotchShape(
@@ -336,7 +335,7 @@ struct IslandView: View {
             showAllTime = false
         }
         .animation(expanded ? IslandMotion.expand : IslandMotion.collapse, value: expanded)
-        .animation(.easeInOut(duration: 0.3), value: used)
+        .animation(.easeInOut(duration: 0.3), value: model.pillLimits)
         .animation(IslandMotion.content, value: model.selectedProvider)
         .animation(IslandMotion.content, value: model.dimsStaleData)
         .animation(.easeInOut(duration: 0.25), value: model.glassAppearance)
@@ -390,9 +389,8 @@ struct IslandView: View {
             .accessibilityInputLabels(["Switch provider", model.selectedProvider.displayName])
     }
 
-    /// Right ear: compact Dynamic Island circular progress gauge (no `%` digits; exact readout
-    /// appears in hover tooltip and inside the expanded dropdown).
     private var compactUsageRingButton: some View {
+        let readings = Fmt.pillReadings(model.pillLimits, mode: model.usageDisplayMode)
         let tooltip: String = {
             if let pill = provider.pill {
                 return "\(model.selectedProvider.displayName): \(pill.text)"
@@ -403,8 +401,8 @@ struct IslandView: View {
                cache.isExpiringSoon(at: now) {
                 return cacheHelp(cache, at: now)
             }
-            let reading = model.pillUsage.map { Fmt.meterPct(used: $0, mode: model.usageDisplayMode) } ?? "—"
-            return "\(model.selectedProvider.displayName): \(reading)"
+            if readings.isEmpty { return "\(model.selectedProvider.displayName): —" }
+            return ([model.selectedProvider.displayName] + readings).joined(separator: "\n")
         }()
 
         return ZStack {
@@ -421,13 +419,18 @@ struct IslandView: View {
                 TimelineView(.periodic(from: .now, by: 15)) { timeline in
                     let showingCache = model.cacheCountdownInPill
                         && (provider.sessions.first?.cache?.isExpiringSoon(at: timeline.date) == true)
-                    Ring(
-                        fraction: displayFraction(forUsed: used, mode: model.usageDisplayMode),
-                        state: showingCache ? .warn : ringState(forUsed: used, mode: model.usageDisplayMode),
-                        lineWidth: showingCache ? 2.0 : 2.4,
-                        centerSymbol: showingCache ? "timer" : nil
-                    )
-                    .frame(width: 16, height: 16)
+                    if showingCache {
+                        Ring(
+                            fraction: model.pillLimits.first?.usedFraction
+                                .map { displayFraction(forUsed: $0, mode: model.usageDisplayMode) } ?? 0,
+                            state: .warn,
+                            lineWidth: 2.0,
+                            centerSymbol: "timer"
+                        )
+                        .frame(width: 16, height: 16)
+                    } else {
+                        PillRings(limits: model.pillLimits, mode: model.usageDisplayMode)
+                    }
                 }
             }
         }
@@ -443,7 +446,7 @@ struct IslandView: View {
         .help(tooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(model.selectedProvider.displayName) usage")
-        .accessibilityValue(provider.pill?.text ?? model.pillUsage.map { Fmt.meterPct(used: $0, mode: model.usageDisplayMode) } ?? "unknown")
+        .accessibilityValue(provider.pill?.text ?? (readings.isEmpty ? "unknown" : readings.joined(separator: ", ")))
         .accessibilityHint(model.isExpanded ? "Collapses the usage card" : "Expands the usage card")
         .accessibilityAddTraits(.isButton)
     }

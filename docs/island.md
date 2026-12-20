@@ -92,6 +92,22 @@ The closed icons therefore render in the dark color scheme (white template marks
 ring palette) with a 35% black shadow of radius 1.2, which stays legible on light and dark
 wallpapers. With Reduce Transparency they follow the system appearance without the shadow.
 
+The right ear shows two rings (`PillRings`): the provider's lead window as the outer ring, and
+the tightest of the windows behind it in the same group as the inner ring (which windows those are
+is in [Provider Architecture](providers.md)). For Claude that is the 5-hour window and whichever of
+7-day and Fable has less left. A provider with one window shows one ring.
+
+- Two rings are 18 pt across with 2.3 pt lines 1.1 pt apart; one ring is 16 pt with a 2.4 pt
+  line.
+- Each ring fills and colors itself from its own window, with the meter thresholds and *Meters
+  show*. Fill and color both come from the whole percent the tooltip prints, so a digit never
+  disagrees with its color. A spent week is a red inner ring beside a green session.
+- A window with no reading yet draws a gray track only, and a provider with no limits gets one gray
+  track. The tooltip and VoiceOver read every window of the group by name, including the ones the
+  rings leave out.
+- In the last minutes of a prompt cache, *Cache countdown in pill* swaps the rings for one amber
+  ring of the lead window with a timer in it.
+
 The Codex mark is drawn from shapes instead of the bundled image, so its parts can move
 separately. It plays the two animations of the Codex app's new-chat icon, each a 12 s loop at 60
 frames per second, and *Codex icon* on the settings page picks Spin, Hello or Random (the default,

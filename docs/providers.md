@@ -1,8 +1,16 @@
 # Provider Architecture
 
-Claude Notch supports Claude, Codex and Antigravity through a shared `ProviderUsageSnapshot`
-model. The UI only renders normalized limits, statistics, recent activity, plan metadata, and
-status information; each provider owns its data acquisition and mapping logic.
+Claude Notch supports Claude, Codex, Antigravity, DeepSeek and opencode-go through a shared
+`ProviderUsageSnapshot` model. The UI only renders normalized limits, statistics, recent activity,
+plan metadata, and status information; each provider owns its data acquisition and mapping logic.
+
+A limit can name its `group`, the quota it counts against: the Codex rate-limit bucket or the
+Antigravity model group. Claude and opencode-go have one quota and leave it empty. The closed pill
+reads the leading limits that share the first limit's group, so the order a provider gives its
+limits decides what sits beside the notch: 5-hour, 7-day and Fable for Claude, 5-hour and 7-day of
+the top-level Codex bucket (model buckets such as Codex Mini stay in the card), 5-hour, 7-day and
+monthly for opencode-go. The pill rings the first of them and the tightest of the rest, as described
+in [Collapsed Icons on the Menu Bar](island.md#collapsed-icons-on-the-menu-bar).
 
 ## Claude
 
@@ -127,9 +135,8 @@ The executable is discovered in this order:
 As with `CODEX_NOTCH_BINARY`, only configure this with a trusted executable. The app launches it
 with fixed arguments and never invokes a shell.
 
-The collapsed pill leads with the 5-hour bucket of whichever group owns the currently selected
-model (read from the CLI's `settings.json`), so working in a Claude model does not put a Gemini
-number on the notch. Quota is pool-level: all Gemini models share one allowance and Claude/GPT
+The closed pill rings the windows of whichever group owns the currently selected model (read from
+the CLI's `settings.json`), so working in a Claude model does not put Gemini numbers on the notch. Quota is pool-level: all Gemini models share one allowance and Claude/GPT
 share another, which is why the tiles name the group rather than a model.
 
 ## Availability

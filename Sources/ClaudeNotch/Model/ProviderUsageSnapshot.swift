@@ -46,12 +46,14 @@ struct UsageLimitMetric: Equatable, Sendable, Identifiable, Codable {
     let label: String
     let usedFraction: Double?
     let resetsAt: Date?
+    let group: String?
 
-    init(id: String, label: String, usedFraction: Double?, resetsAt: Date?) {
+    init(id: String, label: String, usedFraction: Double?, resetsAt: Date?, group: String? = nil) {
         self.id = id
         self.label = label
         self.usedFraction = usedFraction.map { min(1, max(0, $0)) }
         self.resetsAt = resetsAt
+        self.group = group
     }
 }
 
@@ -130,11 +132,9 @@ struct ProviderUsageSnapshot: Equatable, Sendable, Codable {
     /// reacts to a recent one.
     var spendObservedAt: Date?
 
-    /// The headline fraction for the collapsed pill: the FIRST limit's value, nil when that limit
-    /// has no value yet. Deliberately not "first non-nil" — falling through to a later limit would
-    /// silently show, say, a weekly number where the session number belongs, unlabeled.
-    var primaryUsage: Double? {
-        limits.first?.usedFraction
+    var pillLimits: [UsageLimitMetric] {
+        guard let lead = limits.first else { return [] }
+        return Array(limits.prefix { $0.group == lead.group })
     }
 
     /// Total tokens across the daily series (the chart's week), nil without a daily feed.

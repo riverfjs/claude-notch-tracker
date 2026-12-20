@@ -363,7 +363,8 @@ enum AntigravitySnapshotMapper {
                     id: bucket.id ?? "antigravity-\(index)-\(position)",
                     label: usesPrefix ? "\(prefix) · \(window)" : window,
                     usedFraction: 1 - remaining,
-                    resetsAt: bucket.resetTime.flatMap(date(fromISO8601:))
+                    resetsAt: bucket.resetTime.flatMap(date(fromISO8601:)),
+                    group: group.name ?? "group-\(index)"
                 )
             }
         }

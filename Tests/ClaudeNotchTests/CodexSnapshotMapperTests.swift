@@ -111,6 +111,7 @@ import Testing
         #expect(snapshot.limits.map(\.label) ==
             ["Codex · 5-Hour", "Codex · 7-Day", "Codex Mini · 5-Hour"])
         #expect(snapshot.limits.map(\.usedFraction) == [0.42, 0.70, 0.05])
+        #expect(snapshot.pillLimits.map(\.label) == ["Codex · 5-Hour", "Codex · 7-Day"])
     }
 
     @Test func ordersShortCodexWindowBeforeWeeklyWhenServerSwapsPrimaryAndSecondary() throws {
@@ -132,7 +133,7 @@ import Testing
 
         #expect(snapshot.limits.map(\.label) == ["5-Hour", "7-Day"])
         #expect(snapshot.limits.map(\.usedFraction) == [0.42, 0.70])
-        #expect(snapshot.primaryUsage == 0.42)
+        #expect(snapshot.pillLimits.map(\.label) == ["5-Hour", "7-Day"])
     }
 
     @Test func fillsSpareTilesWithLifetimeStatsAndFlagsSpendControl() throws {

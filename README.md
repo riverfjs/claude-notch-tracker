@@ -19,11 +19,13 @@ Limits, resets, tokens and cost, one click away.
 
 <br/>
 
-<img src="docs/readme/tour.gif" width="800" alt="The island beside the notch: a click on the ring opens the Claude card, the refresh button spins and reports Updated, the gear swaps in the settings page and back, and a click on the ring closes it" />
+<img src="docs/readme/tour.gif" width="800" alt="The island beside the notch: a click on the rings opens the Claude card, the refresh button spins and reports Updated, the gear swaps in the settings page and back, and a click on the rings closes it" />
 
 </div>
 
-Collapsed, it's just **Clawd** (the crab) and your session % beside the camera. Click the ring and
+Collapsed, it's just **Clawd** (the crab) on one side of the camera and two rings on the other:
+your 5-hour session outside, and inside whichever of the week or Fable is closer to its limit.
+Click the rings and
 the island grows out of the notch into one card: your real limits on top, then today's spend, the
 week and your sessions. Click away and it closes. No Dock icon, no menu-bar clutter.
 
@@ -166,7 +168,7 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
 
 | Do this | To |
 |---|---|
-| **Click** the ring | Open the island. Click anywhere else, or press Esc, to close it |
+| **Click** the rings | Open the island. Click anywhere else, or press Esc, to close it |
 | **Click** the refresh button, or press ⌘R while open | Fetch the provider now |
 | **Tap** the sessions block | Flip between today's sessions and all-time top projects |
 | **Click** the left icon | Cycle through your installed providers |

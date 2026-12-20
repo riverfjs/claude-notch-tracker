@@ -103,11 +103,10 @@ import Testing
             "Claude/GPT · 5-Hour", "Claude/GPT · Weekly",
         ])
 
-        // remaining 0.129 → 87.1% used, and that is what the pill shows.
         let session = try #require(snapshot.limits.first)
         #expect(session.id == "gemini-5h")
         #expect(abs((session.usedFraction ?? 0) - 0.8709179013967514) < 0.000001)
-        #expect(snapshot.primaryUsage == session.usedFraction)
+        #expect(snapshot.pillLimits.map(\.id) == ["gemini-5h", "gemini-weekly"])
         #expect(session.resetsAt == ISO8601DateFormatter().date(from: "2026-08-14T17:44:14Z"))
         #expect(snapshot.limits.last?.usedFraction == 0)
     }
@@ -118,9 +117,8 @@ import Testing
             quota: response, quotaError: nil, stats: .init(),
             activeModel: "Claude Sonnet 4.5", now: Date()
         )
-        // Working in a Claude model must not put a Gemini number on the notch.
         #expect(snapshot.limits.first?.id == "3p-5h")
-        #expect(snapshot.primaryUsage == 0)
+        #expect(snapshot.pillLimits.map(\.id) == ["3p-5h", "3p-weekly"])
     }
 
     /// A single group needs no prefix, an unrecognized window falls back to the bucket's own
