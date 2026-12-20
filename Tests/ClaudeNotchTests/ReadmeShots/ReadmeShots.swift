@@ -95,6 +95,65 @@ struct ReadmeShots {
         ProviderAvailability.stageForShowcase(nil)
     }
 
+    @Test func transparency() async throws {
+        let model = try stagedModel()
+        model.isExpanded = true
+        model.isShowingSettings = true
+        let size = CGSize(width: 420, height: 660)
+        let slider = transparencySlider(canvasWidth: size.width, providerCount: UsageProviderID.allCases.count)
+        let start = model.glassTransparency
+        try await record("transparency", model: model, size: size, scale: 630 / size.width, showsMenuBar: false,
+                         cursorAt: CGPoint(x: slider.knob(start).x + 70, y: slider.knob(start).y + 150)) { cursor in
+            try await pause(0.5)
+            try await move(cursor, to: slider.knob(start), over: 0.7)
+            cursor.pressed = true
+            try await pause(0.15)
+            try await drag(model, cursor, slider, from: start, to: 0, over: 1.2)
+            try await pause(0.5)
+            try await drag(model, cursor, slider, from: 0, to: 1, over: 2.0)
+            try await pause(0.5)
+            try await drag(model, cursor, slider, from: 1, to: start, over: 1.0)
+            cursor.pressed = false
+            try await pause(0.9)
+        }
+        ProviderAvailability.stageForShowcase(nil)
+    }
+
+    private struct SliderTrack {
+        let left: CGFloat
+        let right: CGFloat
+        let y: CGFloat
+        let knobRadius: CGFloat = 7
+
+        func knob(_ value: Double) -> CGPoint {
+            CGPoint(x: left + knobRadius + CGFloat(value) * (right - left - knobRadius * 2), y: y)
+        }
+    }
+
+    private func transparencySlider(canvasWidth: CGFloat, providerCount: Int) -> SliderTrack {
+        let contentLeft = (canvasWidth - IslandLayout.islandWidth(notchWidth: notchWidth)) / 2 + IslandLayout.edgeInset
+        let right = contentLeft + IslandLayout.contentWidth(notchWidth: notchWidth) - SettingsLayout.cardHorizontalPadding
+        let lookTop = IslandLayout.closedHeight(topInset: topInset) + IslandLayout.dropTopPadding
+            + IslandLayout.headerRowHeight + IslandLayout.sectionSpacing
+            + SettingsLayout.cardHeight(rows: providerCount) + IslandLayout.sectionSpacing
+        let rowTop = lookTop + SettingsLayout.cardVerticalPadding + SettingsLayout.titleHeight
+            + SettingsLayout.rowSpacing + SettingsLayout.rowHeight + SettingsLayout.rowSpacing
+        return SliderTrack(left: right - SettingsLayout.sliderWidth, right: right, y: rowTop + SettingsLayout.rowHeight / 2)
+    }
+
+    private func drag(_ model: AppModel, _ cursor: CursorTrack, _ slider: SliderTrack,
+                      from: Double, to: Double, over seconds: Double) async throws {
+        let began = ProcessInfo.processInfo.systemUptime
+        while true {
+            let progress = min(1, (ProcessInfo.processInfo.systemUptime - began) / seconds)
+            let value = from + (to - from) * CursorTrack.easeInOut(progress)
+            model.setGlassTransparency(value)
+            cursor.move(to: slider.knob(value), over: 0)
+            if progress >= 1 { return }
+            try await pause(0.016)
+        }
+    }
+
     private func record(_ name: String, model: AppModel, size: CGSize, scale: CGFloat, showsMenuBar: Bool,
                         cursorAt start: CGPoint, script: (CursorTrack) async throws -> Void) async throws {
         let backdrop = SceneRecorder(size: size, scale: scale,

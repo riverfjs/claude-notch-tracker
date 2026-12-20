@@ -21,3 +21,4 @@ gif() {
 
 gif "$out/tour/frames.ffconcat" docs/readme/tour.gif 800
 gif "$out/providers/frames.ffconcat" docs/readme/providers.gif 640
+gif "$out/transparency/frames.ffconcat" docs/readme/transparency.gif 420

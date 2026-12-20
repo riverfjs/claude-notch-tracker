@@ -125,6 +125,13 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
 - **Liquid Glass.** Closed, the island has no surface of its own: its icons sit on the transparent
   menu bar. Open, it grows out of the notch as clear glass under a black gradient, with a
   Transparency slider. Light glass and the original black are one tap away in settings.
+- **Never in the way.** The island's window is exactly the island's size, so the menu bar beside it
+  stays clickable and its icons never shift. Closed, it holds no keyboard focus. Open, it takes
+  focus without activating anything, so the app you are in keeps its menu bar, and Esc, a click
+  elsewhere or switching apps closes it and hands focus straight back.
+- **Smooth to open and switch.** The window grows before the card opens and shrinks only after it
+  has closed, so the motion is never clipped. Switching providers or opening settings resizes the
+  card on one spring while the pages fade in place.
 - **Refresh with feedback.** The refresh button shows a spinner while it fetches, then a check, or
   a short reason such as "Rate limited" when it could not get a new reading. Its arrow turns amber
   while the numbers on screen are old or the last read failed; hover it to see why. Switching to a
@@ -144,6 +151,11 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
   app owns the display, then slides it back on exit.
 - **Zero fuss.** It draws its own notch on non-notch Macs, updates itself, and keeps every option
   behind the gear in the card.
+
+<div align="center">
+  <img src="docs/readme/transparency.gif" width="420" alt="On the settings page the Transparency slider is dragged to its ends: at the left the open island is almost solid black, at the right the warm wallpaper shows through its lower half" /><br/>
+  <sub>Drag Transparency on the settings page to choose how much of the desktop shows through the glass.</sub>
+</div>
 
 ## Using it
 

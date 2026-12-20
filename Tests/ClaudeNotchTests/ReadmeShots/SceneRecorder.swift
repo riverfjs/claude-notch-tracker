@@ -46,7 +46,7 @@ final class CursorTrack {
         return CGPoint(x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress)
     }
 
-    private static func easeInOut(_ x: Double) -> Double {
+    static func easeInOut(_ x: Double) -> Double {
         let (x1, x2) = (0.42, 0.58)
         var t = x
         for _ in 0..<8 {
