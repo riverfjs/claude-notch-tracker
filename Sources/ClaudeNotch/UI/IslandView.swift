@@ -453,6 +453,12 @@ struct IslandView: View {
             AvatarView(style: model.avatarStyle,
                        active: model.animateIcon && !model.isPaused && !model.isAtLimit,
                        urgency: model.iconUrgency)
+        } else if model.selectedProvider == .codex {
+            CodexMarkView(
+                active: model.animateIcon && !model.isPaused && !model.isAtLimit,
+                urgency: model.iconUrgency
+            )
+            .opacity(model.isPaused ? 0.45 : 0.92)
         } else if let icon = ProviderMarks.image(for: model.selectedProvider) {
             ProviderMarkView(
                 image: icon,

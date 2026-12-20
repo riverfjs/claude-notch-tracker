@@ -92,6 +92,19 @@ The closed icons therefore render in the dark color scheme (white template marks
 ring palette) with a 35% black shadow of radius 1.2, which stays legible on light and dark
 wallpapers. With Reduce Transparency they follow the system appearance without the shadow.
 
+The Codex mark is drawn from shapes instead of the bundled image, so its parts can move
+separately. It follows the loader animation of the Codex app's new-chat icon:
+
+- The outline is the bundled mark's own geometry, six lobes of radius 6.105 (in its 24-unit box)
+  centered on a circle of the same radius, stroked at 7.2% of the icon size so its outer edge
+  matches the filled mark.
+- The outline turns counter-clockwise half a turn every 3 s, eased with the curve
+  (0.75, 0, 0.25, 1), so it sweeps and then nearly rests. The six lobes make every half turn end on
+  the starting shape.
+- The chevron stays still and the cursor blinks like a terminal cursor, on and off for 1/3 s each.
+- A nearer limit shortens the half turn, down to 3 s / 2.2 at the limit. At a limit, while paused or
+  with Animate icon off, the mark rests with the cursor showing.
+
 ## Header and Settings
 
 - The card header shows the provider name in the system serif (New York), the plan, and two round
