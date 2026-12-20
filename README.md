@@ -9,13 +9,12 @@ Limits, resets, tokens and cost, one click away.
 
 <br/>
 
-[![Download for macOS](https://img.shields.io/github/v/release/stevemcqueenz/claude-notch-tracker?style=for-the-badge&label=Download%20for%20macOS&labelColor=000000&color=333333&logo=apple&logoColor=white)](https://github.com/stevemcqueenz/claude-notch-tracker/releases/latest)
+[![Download for macOS](https://img.shields.io/github/v/release/riverfjs/claude-notch-tracker?style=for-the-badge&label=Download%20for%20macOS&labelColor=000000&color=333333&logo=apple&logoColor=white)](https://github.com/riverfjs/claude-notch-tracker/releases/latest)
 &nbsp;
-[![Website](https://img.shields.io/badge/Website-try_the_live_notch-F5F5F7?style=for-the-badge&labelColor=000000)](https://stevemcqueenz.github.io/claude-notch-tracker/)
+[![Fork of stevemcqueenz/claude-notch-tracker](https://img.shields.io/badge/Fork_of-stevemcqueenz%2Fclaude--notch--tracker-F5F5F7?style=for-the-badge&labelColor=000000)](https://github.com/stevemcqueenz/claude-notch-tracker)
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14+-111111?logo=apple&logoColor=white)
 ![Apple Silicon and Intel](https://img.shields.io/badge/Apple_Silicon_%26_Intel-111111)
-![Signed and notarized](https://img.shields.io/badge/signed_%26_notarized-111111)
 [![License MIT](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
 
 <br/>
@@ -28,11 +27,24 @@ Collapsed, it's just **Clawd** (the crab) and your session % beside the camera. 
 the island grows out of the notch into one card: your real limits on top, then today's spend, the
 week and your sessions. Click away and it closes. No Dock icon, no menu-bar clutter.
 
+## About this fork
+
+This is a fork of [Claude Notch](https://github.com/stevemcqueenz/claude-notch-tracker) by
+Stanislav Kulik. It redesigns the island as Liquid Glass, puts every option on a settings page
+inside the card, gives the refresh button real feedback, and reads Claude's limits from the Claude
+Code status line first. It installs as its own app with its own bundle ID and updates from this
+repository's releases, so it can sit beside the original. Releases are not notarized yet; Install
+below has the one extra step that takes.
+
 ## Install
 
-1. **Download** `Claude Notch.zip` from the [latest release](https://github.com/stevemcqueenz/claude-notch-tracker/releases/latest), unzip it and drag `Claude Notch.app` to Applications.
-2. **Open it.** It's signed and notarized, so there's no security warning. When the Keychain prompt appears, choose **Always Allow** so it can read your local Claude session.
-3. **Keep it around.** Open the island, click the gear and turn on *Launch at login*.
+1. **Download** `ClaudeNotch.zip` from the [latest release](https://github.com/riverfjs/claude-notch-tracker/releases/latest), unzip it and drag `Claude Notch.app` to Applications.
+2. **Clear the download flag.** Releases aren't notarized yet, so macOS won't open the app until you run this once:
+   ```bash
+   xattr -cr "/Applications/Claude Notch.app"
+   ```
+3. **Open it.** When the Keychain prompt appears, choose **Always Allow** so it can read your local Claude session. Builds aren't signed with a Developer ID yet, so macOS asks once more after each update.
+4. **Keep it around.** Open the island, click the gear and turn on *Launch at login*.
 
 You need macOS 14 or later (Apple Silicon or Intel) and at least one of: a signed-in Claude session,
 an authenticated Codex installation, an Antigravity CLI (`agy`) login, a DeepSeek API key, or an
@@ -43,7 +55,7 @@ opencode-go account.
 <br/>
 
 ```bash
-git clone https://github.com/stevemcqueenz/claude-notch-tracker
+git clone https://github.com/riverfjs/claude-notch-tracker
 cd claude-notch-tracker
 swift run ClaudeNotch        # dev run
 bash scripts/make-app.sh     # builds dist/Claude Notch.app + a shareable zip
@@ -52,7 +64,7 @@ bash scripts/readme-shots.sh # re-renders the README images from demo data (need
 
 Requires a full Xcode toolchain (the SwiftUI macros need it). Run
 `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` if `swift` points at the
-Command Line Tools.
+Command Line Tools. How releases are built, signed and published is in [Releasing](docs/releasing.md).
 
 </details>
 
@@ -183,6 +195,9 @@ which glass it draws.
 
 ## Credits
 
+- The original app: **Claude Notch** by Stanislav Kulik
+  ([stevemcqueenz/claude-notch-tracker](https://github.com/stevemcqueenz/claude-notch-tracker), MIT).
+  This fork keeps its license and builds on its code and design.
 - Clawd crab and Spark animation frames © **Mick Cesanek**
   ([claude-status-bar](https://github.com/m1ckc3s/claude-status-bar), MIT).
 - Notch shape and Dynamic Island approach inspired by
@@ -196,7 +211,8 @@ which glass it draws.
 <div align="center">
 <br/>
 
-<a href="https://www.producthunt.com/products/mac-claude-notch-usage-tracker?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-mac-claude-notch-usage-companion" target="_blank" rel="noopener noreferrer"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1194655&theme=light" alt="Claude Notch on Product Hunt" width="250" height="54" /></a>
+<a href="https://www.producthunt.com/products/mac-claude-notch-usage-tracker?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-mac-claude-notch-usage-companion" target="_blank" rel="noopener noreferrer"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1194655&theme=light" alt="Claude Notch on Product Hunt" width="250" height="54" /></a><br/>
+<sub>The original Claude Notch on Product Hunt</sub>
 
 MIT licensed. See [LICENSE](LICENSE). Built with [Claude Code](https://claude.com/claude-code).
 

@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Claude Notch</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.claudenotch.app</string>
+	<string>io.github.riverfjs.claudenotch</string>
 	<key>CFBundleVersion</key>
 	<string>0.5.0</string>
 	<key>CFBundleShortVersionString</key>
@@ -25,11 +25,11 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Claude &amp; Codex usage companion. Made with Claude. Clawd crab animation © Mick Cesanek (MIT).</string>
 	<key>SUFeedURL</key>
-	<string>https://stevemcqueenz.github.io/claude-notch-tracker/appcast.xml</string>
+	<string>https://github.com/riverfjs/claude-notch-tracker/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>XUeBWWV7DgbaF+3fa0q2BdlQTqIBIMuTPUItzU9CjbQ=</string>
+	<string>3JwBomfAulYFM9Wxv5+zSEmAM61dkmHsgZ3YyR8tNcI=</string>
 	<key>SUEnableAutomaticChecks</key>
-	<false/>
+	<true/>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
 </dict>

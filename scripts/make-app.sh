@@ -38,7 +38,7 @@ if [ -z "${SIGN_ID:-}" ]; then
     # DIFFERENT identity to macOS: users' "Always Allow" Keychain grants stop applying and the
     # authorization prompt returns after each update (issue #6). Never ship that by accident.
     if [ -n "${ALLOW_ADHOC:-}" ]; then
-      echo "⚠︎ No Developer ID identity — ad-hoc signing (LOCAL BUILD ONLY, do not distribute)"
+      echo "⚠︎ No Developer ID identity — ad-hoc signing: not notarized, and macOS asks for Keychain access again after every update"
       SIGN_ID="-"
     else
       echo "✗ No 'Developer ID Application' identity found in the keychain."
@@ -52,8 +52,9 @@ fi
 NOTARY_PROFILE="${NOTARY_PROFILE:-}"
 
 echo "▸ Release build…"
-swift build -c release --package-path "$ROOT"
-BIN="$ROOT/.build/release/ClaudeNotch"
+swift build -c release --arch arm64 --arch x86_64 --package-path "$ROOT"
+BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --package-path "$ROOT" --show-bin-path)"
+BIN="$BIN_DIR/ClaudeNotch"
 [ -x "$BIN" ] || { echo "✗ binary not found at $BIN"; exit 1; }
 
 echo "▸ Assembling $APP_NAME.app…"
@@ -64,10 +65,7 @@ cp "$ROOT/Resources/Info.plist" "$APPDIR/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APPDIR/Contents/Resources/AppIcon.icns"
 
 # Preserve SwiftPM's resource bundle inside the conventional app resources directory.
-# Resolved via the same .build/release products path as BIN above — SwiftPM keeps that as a
-# symlink into the real products dir on every toolchain layout, whereas find(1) won't follow
-# the symlink and misses the bundle on toolchains that build into .build/out/Products/Release.
-RESOURCE_BUNDLE="$ROOT/.build/release/ClaudeNotch_ClaudeNotch.bundle"
+RESOURCE_BUNDLE="$BIN_DIR/ClaudeNotch_ClaudeNotch.bundle"
 [ -d "$RESOURCE_BUNDLE" ] || { echo "✗ ClaudeNotch resource bundle not found at $RESOURCE_BUNDLE"; exit 1; }
 ditto "$RESOURCE_BUNDLE" "$APPDIR/Contents/Resources/ClaudeNotch_ClaudeNotch.bundle"
 
@@ -108,5 +106,5 @@ ditto -c -k --sequesterRsrc --keepParent "$APPDIR" "$DIST/ClaudeNotch.zip"
 
 echo "✓ Done:"
 echo "   app: $APPDIR"
-echo "   zip: $DIST/$APP_NAME.zip"
+echo "   zip: $DIST/ClaudeNotch.zip"
 [ -n "$NOTARY_PROFILE" ] && echo "   (signed + notarized)" || echo "   (signed: $SIGN_ID)"

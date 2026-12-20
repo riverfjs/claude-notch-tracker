@@ -177,8 +177,8 @@ A card with nothing to show displays the notice, then the problem.
   are not read: the provider touches only the `gen_metadata` token counts and the workspace path
   in `trajectory_metadata_blob`. Account emails are neither decoded nor retained, and recent
   activity falls back to the local project folder name.
-- Sparkle updates remain pinned to the upstream HTTPS appcast and verified with the upstream EdDSA
-  public key.
+- Sparkle updates come only from the HTTPS appcast of this fork's latest GitHub release and are
+  verified with this fork's EdDSA public key (see [Releasing](releasing.md)).
 - The app is not sandboxed because its core features require read-only access to browser session
   stores, Claude Code logs, and the locally installed Codex executable.
 

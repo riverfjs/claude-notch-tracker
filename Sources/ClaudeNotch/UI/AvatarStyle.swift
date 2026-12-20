@@ -4,7 +4,7 @@ import ServiceManagement
 enum AppInfo {
     static let version = "0.5.0"
     static let tagline = "AI usage at a glance"
-    static let repository = URL(string: "https://github.com/stevemcqueenz/claude-notch-tracker")!
+    static let repository = URL(string: "https://github.com/riverfjs/claude-notch-tracker")!
 }
 
 /// Launch-at-login toggle (only effective when running as a bundled .app).
