@@ -2,7 +2,7 @@ import SwiftUI
 import ServiceManagement
 
 enum AppInfo {
-    static let version = "0.5.0"
+    static let version = "0.5.1"
     static let tagline = "AI usage at a glance"
     static let repository = URL(string: "https://github.com/riverfjs/claude-notch-tracker")!
 }
