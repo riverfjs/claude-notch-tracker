@@ -75,7 +75,7 @@ Command Line Tools. How releases are built, signed and published is in [Releasin
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/readme/shot-claude.png" alt="Claude card: 5-Hour, 7-Day and Fable limits with reset countdowns, today's spend, top model and all-time spend, a 7-day spend chart and three named sessions with prompt-cache countdowns" /></td>
-<td width="50%" valign="top"><img src="docs/readme/shot-settings.png" alt="Settings page: provider choice, island look with transparency, meter mode and Claude icon, behavior toggles, and the DeepSeek key, updates, GitHub and Quit buttons" /></td>
+<td width="50%" valign="top"><img src="docs/readme/shot-settings.png" alt="Settings page: provider choice, island look with transparency, meter mode, usage in cost or tokens and Claude icon, behavior toggles, and the DeepSeek key, updates, GitHub and Quit buttons" /></td>
 </tr>
 <tr>
 <td><b>Claude.</b> 5-hour, 7-day and Fable weekly bars, today's spend, the week and your sessions by name.</td>
@@ -136,14 +136,17 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
   card on one spring while the pages fade in place.
 - **Refresh with feedback.** The refresh button shows a spinner while it fetches, then a check, or
   a short reason such as "Rate limited" when it could not get a new reading. Its arrow turns amber
-  while the numbers on screen are old or the last read failed; hover it to see why. Switching to a
-  provider whose numbers are old refreshes it the same way.
+  while the numbers on screen are old or the last read failed; hover it to see why. Beside it, the
+  age of the numbers ("now", "4m ago") says how fresh they are. Switching to a provider whose
+  numbers are old refreshes it the same way.
 - **Named sessions.** Your actual conversation titles from the sidebar, with today's spend per
   conversation. Tap the block to flip to your all-time biggest projects.
 - **Cost, live.** Cost today with an *"~$X by tonight"* projection, your usage-credit balance, and
-  all-time totals from a full-history scan of your logs.
-- **A week at a glance.** Claude, Codex and Antigravity chart the last 7 days right in the island, with today
-  highlighted and the peak day labelled.
+  all-time totals that keep the days Claude Code has already deleted from its logs. Prefer tokens?
+  Switch Claude or opencode-go to *Usage: Tokens* in settings.
+- **A week, or 32 weeks.** Every provider with a daily history charts the last 7 days right in the
+  island, with today highlighted and the peak day labelled. Click the chart for a GitHub-style
+  heatmap of the last 32 weeks.
 - **DeepSeek, priced by the hour.** A dot shows the billing phase: green off-peak, amber at peak
   (09:00–12:00 and 14:00–18:00 Beijing time on working days, when DeepSeek bills double). Chinese
   public holidays count as off-peak, as DeepSeek's pricing says.
@@ -164,6 +167,11 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
   <sub>Drag Transparency on the settings page to choose how much of the desktop shows through the glass.</sub>
 </div>
 
+<div align="center">
+  <img src="docs/readme/shot-heatmap.png" width="408" alt="Claude card with the chart switched to a 32-week heatmap: one column per week, brighter cells for busier days, month names underneath and today outlined" /><br/>
+  <sub>Click the chart to swap the last 7 days for 32 weeks.</sub>
+</div>
+
 ## Using it
 
 | Do this | To |
@@ -171,8 +179,9 @@ island rotate on its own every 10 s, 30 s or minute (it holds still while the ca
 | **Click** the rings | Open the island. Click anywhere else, or press Esc, to close it |
 | **Click** the refresh button, or press ⌘R while open | Fetch the provider now |
 | **Tap** the sessions block | Flip between today's sessions and all-time top projects |
+| **Click** the chart | Switch between the last 7 days and a 32-week heatmap |
 | **Click** the left icon | Cycle through your installed providers |
-| **Click** the gear in the open card | Provider, island look and transparency, meter mode, Claude or Codex icon, rotation, Animate icon, Cache countdown in pill, Hide in full screen, Launch at login, Pause tracking, DeepSeek API key, Check for updates, GitHub, Quit |
+| **Click** the gear in the open card | Provider, island look and transparency, meter mode, cost or tokens (Claude, opencode-go), Claude or Codex icon, rotation, Animate icon, Cache countdown in pill, Hide in full screen, Launch at login, Pause tracking, DeepSeek API key, Check for updates, GitHub, Quit |
 
 ## Privacy
 

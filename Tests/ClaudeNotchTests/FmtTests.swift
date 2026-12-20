@@ -87,4 +87,17 @@ import Foundation
         #expect(UsageDisplayMode(persisted: nil) == .remaining)
         #expect(UsageDisplayMode(persisted: "used") == .used)
     }
+
+    @Test func readingAgeRoundsDownToTheMinuteHourOrDay() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let age = { (seconds: TimeInterval) in Fmt.readingAge(now.addingTimeInterval(-seconds), now: now) }
+        #expect(age(0) == "now")
+        #expect(age(59) == "now")
+        #expect(age(60) == "1m ago")
+        #expect(age(3599) == "59m ago")
+        #expect(age(3600) == "1h ago")
+        #expect(age(86_399) == "23h ago")
+        #expect(age(2 * 86_400) == "2d ago")
+        #expect(age(-30) == "now")
+    }
 }

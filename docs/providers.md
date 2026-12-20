@@ -12,6 +12,11 @@ the top-level Codex bucket (model buckets such as Codex Mini stay in the card), 
 monthly for opencode-go. The pill rings the first of them and the tightest of the rest, as described
 in [Collapsed Icons on the Menu Bar](island.md#collapsed-icons-on-the-menu-bar).
 
+`dailySeries` holds the last 224 days (32 weeks), oldest first, zero-filled, for the
+[Activity Chart](island.md#activity-chart). Claude and opencode-go record cost and tokens for each
+day, Codex and Antigravity tokens only, and DeepSeek only the money it saw leave the balance, so
+only Claude and opencode-go offer the cost or tokens choice.
+
 ## Claude
 
 The Claude provider keeps the existing behavior:
@@ -19,6 +24,20 @@ The Claude provider keeps the existing behavior:
 - reads account limits from a signed-in Claude Desktop, supported browser, or Claude Code session;
 - computes local token, cost, and session totals from Claude Code logs;
 - shows 5-hour, 7-day, Fable, and projected cost metrics.
+
+Claude Code deletes session logs older than 30 days (its `cleanupPeriodDays`), so the app keeps
+its own daily totals in `~/Library/Application Support/Claude Notch/claude-days.json`: tokens and
+cost per local day, merged after every log scan (at launch, then every 10 minutes) by keeping the
+larger figure for each day. The chart and the all-time figures read this file, so days whose logs
+are gone still count. An unreadable file becomes the provider's `problem` and is never
+overwritten; the chart then shows only the days still in the logs.
+
+The plan label comes from `~/.claude.json`, which Claude Code keeps: `oauthAccount.planDisplayName`
+as Claude Code itself names the plan (for example "Max" or "Ultra"), shown as "Claude Max". The
+file is re-read whenever its modification date changes, so a plan change shows within 5 s of Claude
+Code writing it. Only an older Claude Code without `planDisplayName` falls back to
+`organizationRateLimitTier`, mapped by `Fmt.planLabel` (`max_20x` is Ultra and `max_5x` is Max
+since the October 2026 rename; any other tier is spelled out from its ID).
 
 When a Claude Code status line writes `~/.claude/notch-usage.json`, that file is the main source
 for the 5-hour, 7-day and Fable limits and their reset times, because it costs no request at all.
@@ -49,10 +68,11 @@ success. A manual refresh during the wait reports the rate limit instead of call
 
 The Codex provider uses the official local `codex app-server` JSON-RPC interface:
 
-- `account/read` returns the login type and plan;
+- `account/read` returns the login type and plan (`planType`, such as `pro` or `plus`, shown as
+  "Codex Pro"), read on every poll;
 - `account/rateLimits/read` returns dynamic limit windows, reset times, and credits;
-- `account/usage/read` returns account-level daily buckets (rendered as the 7-day chart) and
-  lifetime token totals;
+- `account/usage/read` returns account-level daily buckets (only days with use; the activity chart
+  zero-fills the rest) and lifetime token totals;
 - `thread/list` returns recent task metadata.
 
 The app does not parse private `~/.codex/sessions` JSONL files and does not estimate Codex dollar
@@ -81,7 +101,8 @@ opencode-go reads the server's own meters first, with local history as the fallb
   `~/.local/share/opencode/auth.json` carries a key or `opencode.db` history exists (file
   checks only, never the Keychain); a failed round trip keeps the last good reading.
 - **Local.** `~/.local/share/opencode/opencode.db` (`session_message`, falling back to the older
-  `message`/`part` tables) is read for per-turn costs, bucketed into rolling 5-hour, UTC-week
+  `message`/`part` tables) is read for per-turn costs and token counts (`$.tokens`: input, output,
+  reasoning, cache read and cache write), bucketed into rolling 5-hour, UTC-week
   and calendar-month windows. Like the Claude logs, this is labelled `local`.
 
 ## Antigravity
@@ -113,7 +134,7 @@ Output is capped at 8 MiB, and a CLI that outlives its own `--print-timeout` is 
 otherwise stall the provider indefinitely rather than for a single tick.
 
 **Consumption** is read from the local conversation stores under `~/.gemini/antigravity-cli/` and
-`~/.gemini/antigravity/`, which is what fills the 7-day chart, the stat tiles and the sessions
+`~/.gemini/antigravity/`, which is what fills the activity chart, the stat tiles and the sessions
 list. Quota says what is left; only these say what was spent, on which model, and in which
 project. They are also readable offline, so the panel keeps its detail when the quota call fails.
 
@@ -136,8 +157,19 @@ As with `CODEX_NOTCH_BINARY`, only configure this with a trusted executable. The
 with fixed arguments and never invokes a shell.
 
 The closed pill rings the windows of whichever group owns the currently selected model (read from
-the CLI's `settings.json`), so working in a Claude model does not put Gemini numbers on the notch. Quota is pool-level: all Gemini models share one allowance and Claude/GPT
-share another, which is why the tiles name the group rather than a model.
+the CLI's `settings.json`), so working in a Claude model does not put Gemini numbers on the notch.
+Quota is pool-level: all Gemini models share one allowance and Claude/GPT share another, which is
+why the tiles name the group rather than a model.
+
+**Plan** ("Pro") is `userStatus.planStatus.planInfo.planName` from the `GetUserStatus` call of
+Antigravity's own local language server (`AntigravityUserStatus`). A running server leaves a
+discovery file with its `pid`, `httpPort` and `csrfToken`: `~/.gemini/antigravity/daemon/ls_*.json`
+for the desktop app, `~/.gemini/antigravity-cli/daemon/cli_*.json` for the CLI's shared server.
+The provider posts to `http://127.0.0.1:<httpPort>` on the first one whose process is alive. With
+no server running it starts the CLI's shared server (`agy server start`), asks it, and stops it
+again (`agy server stop`). The plan is read
+after the first successful quota reading, then every 6 hours or on a manual refresh; a failed read
+waits an hour before the next try, and the last known plan stays on screen.
 
 ## Availability
 
@@ -180,6 +212,9 @@ A card with nothing to show displays the notice, then the problem.
   by the provider model. Recent activity falls back to the local project folder name.
 - Claude browser-cookie queries match only `claude.ai` and `.claude.ai`; temporary SQLite copies use
   owner-only permissions and are deleted after each read.
+- The Antigravity CSRF token is read from the server's own discovery file for each plan read,
+  sent only to that server on `127.0.0.1`, and never stored. Only `planName` is decoded from the
+  answer; the account name and email in it are not.
 - Antigravity stores are opened read-only and never written. Prompts, transcripts and artifacts
   are not read: the provider touches only the `gen_metadata` token counts and the workspace path
   in `trajectory_metadata_blob`. Account emails are neither decoded nor retained, and recent
@@ -206,7 +241,8 @@ GET https://api.deepseek.com/user/balance   (Authorization: Bearer <key>)
   with one empty, and the first listed is not always the one with money in it.
 - **Spend** is observed, not reported: `DeepSeekSpendLedger` counts each fall in the balance
   between readings as spend on the day it was seen, and each rise as a top-up, never netted
-  against spend. Time the app wasn't running lands on the next reading's day.
+  against spend. Time the app wasn't running lands on the next reading's day. Daily spend is kept
+  for 224 days, the span of the activity chart.
 - **Peak and off-peak** follow DeepSeek's published rule: 09:00–12:00 and 14:00–18:00 Beijing
   time, Monday to Friday, excluding Chinese statutory holidays. The holiday dates ship for the
   current year (`holiday-cn-<year>.json`) and are refreshed on the 28th of each month (Beijing time, or at the next launch if missed) from
@@ -214,8 +250,10 @@ GET https://api.deepseek.com/user/balance   (Authorization: Bearer <key>)
   arrangement arrives without a release. While a needed year is missing (the current one, or
   next year in December) the check runs daily instead, so the notice lands before New Year's Day. A year with no data falls back to the weekday rule.
 
-DeepSeek has no limit window, so instead of a percent ring the pill shows the balance and a dot
-for the phase: green off-peak, amber at peak, red when the balance is too low for API calls.
+DeepSeek has no limit window, so the closed pill shows the balance in place of the rings, shortened
+to fit the ear (`¥4.2` below 10, `¥86` up to 999, then `¥1.2k`), in red when it is too low for
+API calls. The card header shows it to one decimal with a dot for the phase: green off-peak, amber
+at peak, red when the balance is too low.
 
 ## Rotation
 

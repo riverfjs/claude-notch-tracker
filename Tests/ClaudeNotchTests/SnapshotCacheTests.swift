@@ -46,7 +46,7 @@ import Testing
                 DailyUsagePoint(date: baseDate.addingTimeInterval(-86_400), tokens: 8_000, cost: nil),
                 DailyUsagePoint(date: baseDate, tokens: 12_500, cost: 1.25),
             ],
-            chartTitle: "last 7 days",
+            chartSource: "local",
             chartOnDetailPage: false,
             sessionsTitle: "active sessions",
             sessions: [
@@ -69,7 +69,7 @@ import Testing
             fetchedAt: baseDate,
             notice: "Spend limit reached",
             problem: "Codex app-server timed out",
-            pill: UsagePill(text: "$12", tint: .warn),
+            pill: UsagePill(text: "$12", shortText: "$12", tint: .warn),
             currency: "USD",
             spendObservedAt: baseDate
         )

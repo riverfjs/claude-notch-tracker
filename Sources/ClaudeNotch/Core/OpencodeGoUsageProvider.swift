@@ -80,7 +80,7 @@ actor OpencodeGoUsageProvider {
         guard !series.isEmpty else { return snapshot }
         var snapshot = snapshot
         snapshot.dailySeries = series
-        snapshot.chartTitle = "last 7 days · local"
+        snapshot.chartSource = "local"
         return snapshot
     }
 

@@ -133,11 +133,27 @@ which picks one of the two for every loop, so the mark changes between loops wit
   clear-glass buttons grouped in one `GlassEffectContainer`: refresh and settings. The buttons use
   interactive glass, so pressing them gets the system's own response, plus a slight scale.
 - The gear swaps the card's content for a settings page: provider choice, the island look
-  (variant, transparency, meter mode, and the Claude or Codex icon for the provider on screen), behavior (rotation and the toggles), and the
+  (variant, transparency, meter mode, cost or tokens for Claude and opencode-go, and the Claude or
+  Codex icon for the provider on screen), behavior (rotation and the toggles), and the
   DeepSeek key, updates, repository and Quit. There is no right-click menu. Controls are the native
   segmented controls, switches and slider, tinted with the selected provider's accent (Claude coral
   for Claude). Every row has a fixed height, so the window height for the page is computed before
   it renders, and a test checks the rendered page against that height.
+
+## Activity Chart
+
+- The chart card shows either the last 7 days as bars (today highlighted, the peak day labelled)
+  or a heatmap of the last 32 weeks. Clicking the card switches between them, and the choice is
+  kept for every provider. Its header names the span and the source ("7 days · account", "32 weeks
+  · local"), the total for that span, and the other span on a pill.
+- The heatmap is a GitHub-style grid: one column per week, starting on the locale's first weekday,
+  one 5 pt cell per day with 1.15 pt gaps, month names under the columns where a month starts, and
+  today outlined. As many weeks as fit the card are drawn, 32 on a 185 pt notch. Days with use are
+  shaded in four steps at the quartiles of the active days on screen; hovering a cell gives its
+  date and amount.
+- *Usage* on the settings page (Claude and opencode-go only) chooses cost or tokens. Tokens drop
+  every money figure the card leads with: today, all-time and the chart. Session rows keep both.
+  Codex and Antigravity always count tokens and DeepSeek always counts money.
 
 ## Refresh Feedback
 
@@ -158,6 +174,10 @@ which picks one of the two for every loop, so the mark changes between loops wit
 - Selecting a provider in that state (by the left icon or on the settings page) starts the same
   refresh, unforced: the spinner runs, a success ends quietly with the new numbers, and a failure
   shows its reason like a manual refresh. Rotation never starts one.
+- Left of the refresh button sits the age of the reading on screen, from the snapshot's
+  `fetchedAt`: "now" under a minute, then "4m ago", "2h ago", "1d ago", updated every 15 s. It
+  turns amber when the numbers dim, its tooltip gives the clock time of the reading, and it is
+  hidden while the provider has no reading.
 - Connection state lives only on the refresh button. The one line under the cards is the
   provider's `notice`, a fact about the account (see
   [Refresh and Switching](providers.md#refresh-and-switching)), with an amber info icon.

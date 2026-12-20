@@ -27,6 +27,11 @@ struct ReadmeShots {
             try await pause(0.9)
             try card.still(to: output.appendingPathComponent("shot-\(provider.rawValue.lowercased()).png"))
         }
+        model.stageShowcase(provider: .claude)
+        model.setActivityChartMode(.heatmap)
+        try await pause(0.9)
+        try card.still(to: output.appendingPathComponent("shot-heatmap.png"))
+        model.setActivityChartMode(.week)
         card.close()
 
         model.stageShowcase(provider: .claude)
@@ -257,6 +262,7 @@ struct ReadmeShots {
         model.setUsageDisplayMode(.remaining)
         model.setAvatar(.clawd)
         model.setCodexIconStyle(.spin)
+        model.setActivityChartMode(.week)
         model.stageShowcase(try ShowcaseData.snapshots(now: Date()))
         model.stageShowcase(provider: .claude)
         return model

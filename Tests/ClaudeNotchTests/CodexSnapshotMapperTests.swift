@@ -208,8 +208,8 @@ import Testing
             account: nil, rateLimits: nil, usage: usage, threads: nil, now: now
         )
 
-        #expect(snapshot.dailySeries.count == 7)
-        #expect(snapshot.dailySeries.map(\.tokens) == [0, 0, 0, 0, 11, 7, 5])
+        #expect(snapshot.dailySeries.count == DailyUsagePoint.historyDays)
+        #expect(snapshot.weekSeries.map(\.tokens) == [0, 0, 0, 0, 11, 7, 5])
         #expect(Calendar.current.isDateInToday(snapshot.dailySeries.last!.date))
         // Identities are normalized to startOfDay so bars keep the same identity across
         // refreshes at different times of day.

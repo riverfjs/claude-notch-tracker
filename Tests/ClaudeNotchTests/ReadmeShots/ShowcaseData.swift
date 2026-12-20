@@ -29,16 +29,16 @@ enum ShowcaseData {
                 UsageStatMetric(id: "credits", label: "credits", value: "$42.00", subtitle: "$7.60 of $50.00/mo"),
                 UsageStatMetric(id: "top-model", label: "top model · local", value: "Opus 5.5",
                                 subtitle: "64% of spend, 7 days"),
-                UsageStatMetric(id: "all-time", label: "all-time · local", value: "$2,318.75", subtitle: "1.4B"),
+                UsageStatMetric(id: "all-time", label: "all-time · local", value: "$4,960.40", subtitle: "2.4B"),
             ],
             todayCost: 18.40,
             todayTokens: 9_240_000,
-            lifetimeCost: 2_318.75,
-            lifetimeTokens: 1_412_000_000,
-            dailySeries: week(now: now).enumerated().map { index, day in
-                DailyUsagePoint(date: day, tokens: Int(costs[index] * 480_000), cost: costs[index])
+            lifetimeCost: 4_960.40,
+            lifetimeTokens: 2_380_000_000,
+            dailySeries: pastActivity(now: now, recent: costs, base: 26, seed: 7).map { day, cost in
+                DailyUsagePoint(date: day, tokens: Int(cost * 480_000), cost: cost)
             },
-            chartTitle: "last 7 days · local",
+            chartSource: "local",
             chartOnDetailPage: true,
             sessionsTitle: "active sessions",
             sessions: [
@@ -66,9 +66,10 @@ enum ShowcaseData {
     static func codex(now: Date) throws -> ProviderUsageSnapshot {
         let epoch = { (offset: TimeInterval) in Int(now.addingTimeInterval(offset).timeIntervalSince1970) }
         let daily = [4_100_000, 6_800_000, 2_200_000, 9_400_000, 5_600_000, 7_900_000, 3_300_000]
-        let buckets = zip(week(now: now), daily).map { day, tokens in
-            #"{"startDate": "\#(isoDay(day))", "tokens": \#(tokens)}"#
-        }.joined(separator: ",")
+        let buckets = pastActivity(now: now, recent: daily.map(Double.init), base: 6_200_000, seed: 11)
+            .filter { $0.value > 0 }
+            .map { day, tokens in #"{"startDate": "\#(isoDay(day))", "tokens": \#(Int(tokens))}"# }
+            .joined(separator: ",")
         return CodexSnapshotMapper.make(
             account: try decode(#"{"account": {"type": "chatgpt", "email": "demo@example.com", "planType": "pro"}, "requiresOpenaiAuth": true}"#),
             rateLimits: try decode("""
@@ -79,7 +80,7 @@ enum ShowcaseData {
               "secondary": {"usedPercent": 52, "windowDurationMins": 10080, "resetsAt": \(epoch(352_800))}
             }, "rateLimitsByLimitId": null}
             """),
-            usage: try decode(#"{"summary": {"lifetimeTokens": 486300000}, "dailyUsageBuckets": [\#(buckets)]}"#),
+            usage: try decode(#"{"summary": {"lifetimeTokens": 1286300000}, "dailyUsageBuckets": [\#(buckets)]}"#),
             threads: try decode("""
             {"data": [
               {"id": "t1", "cwd": "/Users/demo/Projects/atlas-web", "name": "Refactor checkout flow", "preview": "", "updatedAt": \(epoch(-360))},
@@ -113,8 +114,10 @@ enum ShowcaseData {
         """.utf8))
         var stats = AntigravityLocalStats()
         let daily = [11_200_000, 18_400_000, 6_900_000, 22_100_000, 14_700_000, 9_300_000, 12_800_000]
-        for (day, tokens) in zip(week(now: now), daily) { stats.tokensByDay[day] = tokens }
-        stats.totalTokens = 312_400_000
+        for (day, tokens) in pastActivity(now: now, recent: daily.map(Double.init), base: 14_000_000, seed: 23) {
+            stats.tokensByDay[day] = Int(tokens)
+        }
+        stats.totalTokens = 2_412_400_000
         stats.totalTurns = 4_120
         stats.thinkingTokens = 41_800_000
         stats.turnsByModel = ["gemini-3.7-pro": 2_900, "gemini-3.7-flash": 1_220]
@@ -123,8 +126,10 @@ enum ShowcaseData {
             .init(id: "c2", tokens: 1_150_000, turns: 21, last: now.addingTimeInterval(-3_900), workspace: "mobile-app"),
             .init(id: "c3", tokens: 860_000, turns: 14, last: now.addingTimeInterval(-15_000), workspace: "billing-api"),
         ]
-        return AntigravitySnapshotMapper.make(quota: quota, quotaError: nil, stats: stats,
-                                              activeModel: "Gemini 3.7 Pro (High)", now: now)
+        var snapshot = AntigravitySnapshotMapper.make(quota: quota, quotaError: nil, stats: stats,
+                                                      activeModel: "Gemini 3.7 Pro (High)", now: now)
+        snapshot.planName = "Pro"
+        return snapshot
     }
 
     static func deepseek(now: Date) -> ProviderUsageSnapshot {
@@ -161,8 +166,29 @@ enum ShowcaseData {
         }
         let costs = [1.85, 3.40, 0.95, 4.10, 2.60, 3.05, 1.70]
         return OpencodeGoUsageProvider.attachingSeries(
-            zip(week(now: now), costs).map { DailyUsagePoint(date: $0, tokens: Int($1 * 900_000), cost: $1) },
+            pastActivity(now: now, recent: costs, base: 2.6, seed: 31)
+                .map { DailyUsagePoint(date: $0, tokens: Int($1 * 900_000), cost: $1) },
             to: snapshot)
+    }
+
+    private static func pastActivity(now: Date, recent: [Double], base: Double, seed: UInt64) -> [(date: Date, value: Double)] {
+        let calendar = Calendar.current
+        var state = seed
+        let random = { () -> Double in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 11) / Double(UInt64(1) << 53)
+        }
+        let days = DailyUsagePoint.history(endingAt: now, calendar: calendar) { DailyUsagePoint(date: $0, tokens: 0) }
+        return days.enumerated().map { index, point in
+            let fromEnd = days.count - 1 - index
+            if fromEnd < recent.count { return (point.date, recent[recent.count - 1 - fromEnd]) }
+            let roll = random()
+            let weekday = calendar.component(.weekday, from: point.date)
+            let weekend = weekday == 1 || weekday == 7
+            let ramp = 0.45 + 0.55 * Double(index) / Double(days.count - 1)
+            let value = roll < 0.2 ? 0 : base * (0.3 + random() * 1.4) * (weekend ? 0.4 : 1) * ramp
+            return (point.date, value)
+        }
     }
 
     private static func week(now: Date) -> [Date] {

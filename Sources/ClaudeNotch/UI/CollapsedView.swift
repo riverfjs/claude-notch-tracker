@@ -44,6 +44,13 @@ enum Fmt {
         if s < 86_400 { return "\(s / 3600)h" }
         return "\(s / 86_400)d"
     }
+    static func readingAge(_ date: Date, now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(date)))
+        if s < 60 { return "now" }
+        if s < 3600 { return "\(s / 60)m ago" }
+        if s < 86_400 { return "\(s / 3600)h ago" }
+        return "\(s / 86_400)d ago"
+    }
     /// "42m" / "<1m" — an estimate, so it never claims second-level precision.
     static func cacheLeft(_ t: TimeInterval) -> String {
         t < 60 ? "<1m" : dur(t)
@@ -79,6 +86,16 @@ enum Fmt {
         let s = symbol(currency ?? "USD")
         if v >= 100 { return s + String(Int(v.rounded())) }
         return s + String(format: "%.1f", v)
+    }
+
+    static func earMoney(_ v: Double, currency: String?) -> String {
+        let s = symbol(currency ?? "USD")
+        if (v * 10).rounded() < 100 { return s + String(format: "%.1f", v) }
+        let whole = Int(v.rounded())
+        if whole < 1000 { return s + String(whole) }
+        let thousands = v / 1000
+        if (thousands * 10).rounded() < 100 { return s + String(format: "%.1fk", thousands) }
+        return s + String(Int(thousands.rounded())) + "k"
     }
 
     private static func symbol(_ currency: String) -> String {
@@ -143,6 +160,21 @@ enum UsageDisplayMode: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .remaining: "Remaining %"
         case .used: "Used %"
+        }
+    }
+}
+
+enum UsageUnit: String, CaseIterable, Identifiable, Sendable {
+    case cost
+    case tokens
+    var id: String { rawValue }
+    init(persisted raw: String?) {
+        self = raw == UsageUnit.tokens.rawValue ? .tokens : .cost
+    }
+    var shortName: String {
+        switch self {
+        case .cost: "Cost"
+        case .tokens: "Tokens"
         }
     }
 }

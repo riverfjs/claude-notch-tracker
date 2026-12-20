@@ -284,26 +284,24 @@ private final class FileListBox: Sendable {
         )
 
         let day0 = await scanner.scan(now: eventDate)
-        #expect(day0.recentDays[eventKey]?.tokens == 600)
+        #expect(day0.days[eventKey]?.tokens == 600)
         #expect((day0.weekModelCost["claude-opus-4-8"] ?? 0) > 0)
         #expect(recorder.recorded == ["a.jsonl"])
 
         recorder.reset()
 
-        // 7 calendar days later: still within 8-day recentDays, dropped from 7-day weekModelCost.
         let day7 = Calendar.current.date(byAdding: .day, value: 7, to: eventDate)!
         let totalsDay7 = await scanner.cachedTotals(now: day7)
         #expect(totalsDay7.tokens == 600)
-        #expect(totalsDay7.recentDays[eventKey]?.tokens == 600)
+        #expect(totalsDay7.days[eventKey]?.tokens == 600)
         #expect(totalsDay7.weekModelCost.isEmpty)
 
-        // 8 calendar days later: dropped from both recentDays and weekModelCost, lifetime intact.
-        let day8 = Calendar.current.date(byAdding: .day, value: 8, to: eventDate)!
-        let totalsDay8 = await scanner.scan(now: day8)
+        let day200 = Calendar.current.date(byAdding: .day, value: 200, to: eventDate)!
+        let totalsDay200 = await scanner.scan(now: day200)
         #expect(recorder.recorded.isEmpty)
-        #expect(totalsDay8.tokens == 600)
-        #expect(totalsDay8.recentDays.isEmpty)
-        #expect(totalsDay8.weekModelCost.isEmpty)
+        #expect(totalsDay200.tokens == 600)
+        #expect(totalsDay200.days[eventKey]?.tokens == 600)
+        #expect(totalsDay200.weekModelCost.isEmpty)
     }
 
     @Test func corruptAndMismatchedSchemaCacheFallBackCleanly() async throws {

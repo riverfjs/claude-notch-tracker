@@ -27,9 +27,9 @@ enum IslandLayout {
     static let noticeLineHeight: CGFloat = 14
     static let placeholderHeight: CGFloat = 92
 
-    static func settingsDropHeight(providerCount: Int, showsTransparency: Bool, showsIcon: Bool) -> CGFloat {
+    static func settingsDropHeight(providerCount: Int, showsTransparency: Bool, provider: UsageProviderID) -> CGFloat {
         dropTopPadding + headerRowHeight + sectionSpacing
-            + SettingsLayout.contentHeight(providerCount: providerCount, showsTransparency: showsTransparency, showsIcon: showsIcon)
+            + SettingsLayout.contentHeight(providerCount: providerCount, showsTransparency: showsTransparency, provider: provider)
             + bottomPadding
     }
 
@@ -407,14 +407,13 @@ struct IslandView: View {
 
         return ZStack {
             if let pill = provider.pill {
-                let tint = pill.tint
-                ZStack {
-                    Ring(fraction: 1.0, state: tintRingState(tint), lineWidth: 2.0)
-                    Circle()
-                        .fill(color(tint))
-                        .frame(width: 5.5, height: 5.5)
-                }
-                .frame(width: 15, height: 15)
+                Text(pill.shortText)
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(pill.tint == .critical ? color(.critical) : Color.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 1)
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { timeline in
                     let showingCache = model.cacheCountdownInPill
@@ -513,6 +512,10 @@ struct IslandView: View {
             Spacer(minLength: 4)
             if !model.isShowingSettings {
                 headerStatus(hasLimits: hasLimits)
+                if let fetchedAt = provider.fetchedAt {
+                    ReadingAge(fetchedAt: fetchedAt, isStale: model.dimsStaleData)
+                        .transition(.opacity)
+                }
             }
             GlassControlGroup(spacing: 6) {
                 if !model.isShowingSettings {
@@ -619,12 +622,15 @@ struct IslandView: View {
                 }
 
                 if plan.showChart {
-                    WeekActivityChart(
+                    ActivityCard(
                         series: snapshot.dailySeries,
-                        title: snapshot.chartTitle,
+                        source: snapshot.chartSource,
                         currency: snapshot.currency,
+                        mode: model.activityChartMode,
+                        width: contentWidth,
                         appearance: appearance,
-                        cornerRadius: innerCardRadius
+                        cornerRadius: innerCardRadius,
+                        toggle: { model.toggleActivityChart() }
                     )
                     .frame(width: contentWidth, height: IslandLayout.chartHeight)
                     .opacity(model.dimsStaleData ? 0.58 : 1)
@@ -943,14 +949,6 @@ struct IslandView: View {
         .padding(.horizontal, 8).padding(.vertical, 4)
         .frame(height: height)
         .glassCard(cornerRadius: innerCardRadius, appearance: appearance)
-    }
-
-    private func tintRingState(_ tint: UsageTint) -> RingState {
-        switch tint {
-        case .ok: .ok
-        case .warn: .warn
-        case .critical: .critical
-        }
     }
 
     private func barColor(forUsed used: Double) -> Color {

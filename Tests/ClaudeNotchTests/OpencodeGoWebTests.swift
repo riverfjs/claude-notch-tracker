@@ -197,7 +197,7 @@ import Testing
         #expect(merged.source == "web")
         #expect(merged.renewsAt == web.renewsAt)
         #expect(merged.dailySeries == series)
-        #expect(merged.chartTitle == "last 7 days · local")
+        #expect(merged.chartSource == "local")
     }
 
     @Test func anEmptyLocalSeriesLeavesTheWebSnapshotAlone() throws {

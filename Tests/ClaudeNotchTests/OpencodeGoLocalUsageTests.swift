@@ -76,7 +76,7 @@ import Testing
         #expect(snapshot.source == "local")
         #expect(snapshot.limits.map(\.label) == ["5-Hour", "7-Day", "Monthly"])
         #expect(snapshot.limits.first?.usedFraction == 0.5)
-        #expect(snapshot.dailySeries.count == 7)
+        #expect(snapshot.dailySeries.count == DailyUsagePoint.historyDays)
         #expect(snapshot.fetchedAt == now)
     }
 
@@ -96,6 +96,9 @@ import Testing
         #expect(snapshot.provider == .opencodeGo)
         #expect(snapshot.limits.first?.usedFraction == 0.5)
         #expect(abs((snapshot.limits.last?.usedFraction ?? 0) - 0.1) < 0.0001)
+        #expect(snapshot.todayTokens == 6000)
+        #expect(snapshot.lifetimeTokens == 6000)
+        #expect(snapshot.dailySeries.last?.tokens == 6000)
     }
 
     @Test func fallsBackToTheV1MessageTable() throws {
@@ -110,6 +113,7 @@ import Testing
 
         let snapshot = try OpencodeGoLocalUsage.fetch(databaseURL: database, now: now)
         #expect(snapshot.limits.first?.usedFraction == 0.5)
+        #expect(snapshot.todayTokens == 1000)
         // V1 has no title here, so the session falls back to the project folder's basename.
         #expect(snapshot.sessions.first?.name == "v1proj")
     }
@@ -198,6 +202,7 @@ import Testing
         defer { sqlite3_close(database) }
 
         let ours = "{\"time\":{\"created\":\(createdMs)},\"cost\":6,"
+            + "\"tokens\":{\"input\":1200,\"output\":300,\"reasoning\":50,\"cache\":{\"read\":4000,\"write\":450}},"
             + "\"model\":{\"id\":\"qwen3.8-flash\",\"providerID\":\"opencode-go\"}}"
         let theirs = "{\"time\":{\"created\":\(createdMs)},\"cost\":999,"
             + "\"model\":{\"id\":\"qwen3.5-9b\",\"providerID\":\"ollama\"}}"
@@ -227,6 +232,7 @@ import Testing
         defer { sqlite3_close(database) }
 
         let data = "{\"time\":{\"created\":\(createdMs)},\"cost\":\(cost),"
+            + "\"tokens\":{\"input\":100,\"output\":20,\"cache\":{\"read\":800,\"write\":80}},"
             + "\"providerID\":\"opencode-go\",\"role\":\"assistant\",\"modelID\":\"kimi-k2.5\"}"
         let sql = """
             CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '');

@@ -28,6 +28,7 @@ enum OpencodeGoLocalUsage {
     struct Row: Equatable, Sendable {
         let at: Date
         let cost: Double
+        let tokens: Int
         /// The model that served the turn, when the payload carries one.
         let model: String?
         /// The conversation the turn belongs to, plus its title/directory when the store exposes them.
@@ -35,10 +36,11 @@ enum OpencodeGoLocalUsage {
         let title: String?
         let directory: String?
 
-        init(at: Date, cost: Double, model: String? = nil, sessionID: String? = nil,
+        init(at: Date, cost: Double, tokens: Int = 0, model: String? = nil, sessionID: String? = nil,
              title: String? = nil, directory: String? = nil) {
             self.at = at
             self.cost = cost
+            self.tokens = tokens
             self.model = model
             self.sessionID = sessionID
             self.title = title
@@ -119,6 +121,9 @@ enum OpencodeGoLocalUsage {
         let dayCost = dayCosts(rows: rows)
         let todayCost = rows.isEmpty ? nil : (dayCost[today] ?? 0)
         let lifetimeCost = rows.isEmpty ? nil : rows.reduce(0) { $0 + $1.cost }
+        let todayTokens = rows.isEmpty ? nil : rows.filter { Calendar.current.startOfDay(for: $0.at) == today }
+            .reduce(0) { $0 + $1.tokens }
+        let lifetimeTokens = rows.isEmpty ? nil : rows.reduce(0) { $0 + $1.tokens }
 
         var stats: [UsageStatMetric] = []
         if let model = topModel(rows: rows) {
@@ -142,25 +147,24 @@ enum OpencodeGoLocalUsage {
             ],
             stats: stats,
             todayCost: todayCost,
+            todayTokens: todayTokens,
             lifetimeCost: lifetimeCost,
+            lifetimeTokens: lifetimeTokens,
             dailySeries: dailySeries(rows: rows, now: now),
-            chartTitle: "last 7 days · local",
+            chartSource: "local",
             sessions: sessions(rows: rows),
             source: "local",
             fetchedAt: now
         )
     }
 
-    /// Oldest-first spend for the last seven local days. Shared by the local snapshot and the web
-    /// path (which has server meters but no daily buckets); empty rows stay empty.
     static func dailySeries(rows: [Row], now: Date) -> [DailyUsagePoint] {
         guard !rows.isEmpty else { return [] }
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
         let dayCost = dayCosts(rows: rows)
-        return (0..<7).reversed().compactMap { back in
-            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
-            return DailyUsagePoint(date: day, tokens: 0, cost: dayCost[day] ?? 0)
+        let dayTokens = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.at) }
+            .mapValues { $0.reduce(0) { $0 + $1.tokens } }
+        return DailyUsagePoint.history(endingAt: now) { day in
+            DailyUsagePoint(date: day, tokens: dayTokens[day] ?? 0, cost: dayCost[day] ?? 0)
         }
     }
 
@@ -293,10 +297,11 @@ enum OpencodeGoLocalUsage {
             let cost = sqlite3_column_double(statement, 1)
             let model = text(statement, 2)
             let sessionID = text(statement, 3)
-            guard createdMs > 0, cost >= 0, cost.isFinite else { continue }
+            let tokens = Int(sqlite3_column_int64(statement, 4))
+            guard createdMs > 0, cost >= 0, cost.isFinite, tokens >= 0 else { continue }
             let meta = sessionID.flatMap { metaByID[$0] }
             rows.append(Row(at: Date(timeIntervalSince1970: TimeInterval(createdMs) / 1000),
-                            cost: cost, model: model, sessionID: sessionID,
+                            cost: cost, tokens: tokens, model: model, sessionID: sessionID,
                             title: meta?.title, directory: meta?.directory))
         }
         return rows
@@ -334,7 +339,10 @@ enum OpencodeGoLocalUsage {
           CAST(json_extract(data, '$.cost') AS REAL) AS cost,
           json_type(data, '$.cost') IN ('integer', 'real') AS hasCost,
           COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS model,
-          session_id AS sessionID
+          session_id AS sessionID,
+          CAST(COALESCE(json_extract(data, '$.tokens.input'), 0) + COALESCE(json_extract(data, '$.tokens.output'), 0)
+            + COALESCE(json_extract(data, '$.tokens.reasoning'), 0) + COALESCE(json_extract(data, '$.tokens.cache.read'), 0)
+            + COALESCE(json_extract(data, '$.tokens.cache.write'), 0) AS INTEGER) AS tokens
         FROM message
         WHERE json_valid(data)
           AND json_extract(data, '$.providerID') = 'opencode-go'
@@ -342,7 +350,7 @@ enum OpencodeGoLocalUsage {
         """
 
     private static let messageUsageSQL = """
-        SELECT createdMs, cost, model, sessionID FROM (\(providerMessagesSQL)) WHERE hasCost
+        SELECT createdMs, cost, model, sessionID, tokens FROM (\(providerMessagesSQL)) WHERE hasCost
         """
 
     /// opencode V2 stores assistant turns in `session_message`; the provider lives under
@@ -354,7 +362,10 @@ enum OpencodeGoLocalUsage {
           CAST(COALESCE(json_extract(data, '$.time.created'), time_created) AS INTEGER) AS createdMs,
           CAST(json_extract(data, '$.cost') AS REAL) AS cost,
           json_extract(data, '$.model.id') AS model,
-          session_id AS sessionID
+          session_id AS sessionID,
+          CAST(COALESCE(json_extract(data, '$.tokens.input'), 0) + COALESCE(json_extract(data, '$.tokens.output'), 0)
+            + COALESCE(json_extract(data, '$.tokens.reasoning'), 0) + COALESCE(json_extract(data, '$.tokens.cache.read'), 0)
+            + COALESCE(json_extract(data, '$.tokens.cache.write'), 0) AS INTEGER) AS tokens
         FROM session_message
         WHERE type = 'assistant'
           AND json_valid(data)
@@ -368,14 +379,17 @@ enum OpencodeGoLocalUsage {
             AS createdMs,
           CAST(json_extract(p.data, '$.cost') AS REAL) AS cost,
           m.model AS model,
-          m.sessionID AS sessionID
+          m.sessionID AS sessionID,
+          CAST(COALESCE(json_extract(p.data, '$.tokens.input'), 0) + COALESCE(json_extract(p.data, '$.tokens.output'), 0)
+            + COALESCE(json_extract(p.data, '$.tokens.reasoning'), 0) + COALESCE(json_extract(p.data, '$.tokens.cache.read'), 0)
+            + COALESCE(json_extract(p.data, '$.tokens.cache.write'), 0) AS INTEGER) AS tokens
         FROM part p
         JOIN provider_messages m ON m.messageID = p.message_id
         WHERE json_valid(p.data)
           AND json_extract(p.data, '$.type') = 'step-finish'
           AND json_type(p.data, '$.cost') IN ('integer', 'real')
         UNION ALL
-        SELECT createdMs, cost, model, sessionID FROM provider_messages m
+        SELECT createdMs, cost, model, sessionID, tokens FROM provider_messages m
         WHERE hasCost
           AND NOT EXISTS (
             SELECT 1 FROM part p

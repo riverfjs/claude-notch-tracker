@@ -183,3 +183,26 @@ struct RefreshPulse: ViewModifier {
         }
     }
 }
+
+struct ReadingAge: View {
+    let fetchedAt: Date
+    let isStale: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+            Text(Fmt.readingAge(fetchedAt, now: timeline.date))
+                .font(.system(size: 9.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(isStale ? UsageTint.warn.color(isDark: colorScheme == .dark) : Color.primary.opacity(0.45))
+                .lineLimit(1)
+                .fixedSize()
+                .contentTransition(.numericText())
+                .animation(.easeInOut(duration: 0.25), value: Fmt.readingAge(fetchedAt, now: timeline.date))
+        }
+        .help("Last reading at \(fetchedAt.formatted(date: .omitted, time: .standard))")
+        .accessibilityLabel("Last reading")
+        .accessibilityValue(Fmt.readingAge(fetchedAt, now: Date()))
+    }
+}

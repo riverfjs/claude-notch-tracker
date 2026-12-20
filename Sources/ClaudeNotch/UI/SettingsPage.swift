@@ -17,14 +17,14 @@ enum SettingsLayout {
         cardVerticalPadding * 2 + titleHeight + CGFloat(rows) * (rowSpacing + rowHeight)
     }
 
-    static func lookRows(showsTransparency: Bool, showsIcon: Bool) -> Int {
-        2 + (showsTransparency ? 1 : 0) + (showsIcon ? 1 : 0)
+    static func lookRows(showsTransparency: Bool, provider: UsageProviderID) -> Int {
+        2 + (showsTransparency ? 1 : 0) + (provider.hasIconChoice ? 1 : 0) + (provider.hasUnitChoice ? 1 : 0)
     }
 
-    static func contentHeight(providerCount: Int, showsTransparency: Bool, showsIcon: Bool) -> CGFloat {
+    static func contentHeight(providerCount: Int, showsTransparency: Bool, provider: UsageProviderID) -> CGFloat {
         let cards = [
             cardHeight(rows: providerCount),
-            cardHeight(rows: lookRows(showsTransparency: showsTransparency, showsIcon: showsIcon)),
+            cardHeight(rows: lookRows(showsTransparency: showsTransparency, provider: provider)),
             cardHeight(rows: behaviorRows),
             cardHeight(rows: actionRows),
         ]
@@ -38,7 +38,6 @@ struct SettingsPage: View {
     @State private var launchAtLogin = LoginItem.isEnabled
 
     private var showsTransparency: Bool { model.glassAppearance == .liquidGlass }
-    private var showsIcon: Bool { model.selectedProvider.hasIconChoice }
 
     var body: some View {
         VStack(spacing: IslandLayout.sectionSpacing) {
@@ -68,6 +67,13 @@ struct SettingsPage: View {
                 row("Meters show") {
                     segmented(UsageDisplayMode.allCases, selection: model.usageDisplayMode, label: \.shortName) {
                         model.setUsageDisplayMode($0)
+                    }
+                }
+                if model.selectedProvider.hasUnitChoice {
+                    row("Usage") {
+                        segmented(UsageUnit.allCases, selection: model.usageUnit(for: model.selectedProvider), label: \.shortName) {
+                            model.setUsageUnit($0, for: model.selectedProvider)
+                        }
                     }
                 }
                 if model.selectedProvider == .claude {

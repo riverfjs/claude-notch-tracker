@@ -22,7 +22,7 @@ struct DeepSeekSpendLedger: Codable, Equatable, Sendable {
     /// a ledger saved before it existed still decodes.
     private(set) var lastSpendAt: Date?
 
-    static let keptDays = 35
+    static let keptDays = DailyUsagePoint.historyDays
     static let keptTopUps = 10
     /// Balances are quoted to the cent; anything smaller between two readings is rounding.
     private static let epsilon = 0.000_5

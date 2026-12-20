@@ -74,6 +74,9 @@ final class AppModel {
     private(set) var planName: String?
     private var statuslineUsage: Double?
     private var weeklyResetFromConfig: Date?
+    private var claudeConfigModifiedAt: Date?
+    private var claudeDays: ClaudeDayLedger?
+    private var claudeDaysProblem: String?
     /// Recent (time, session %) samples for the burn-rate ETA.
     private var pctHistory: [(t: Date, pct: Double)] = []
 
@@ -231,6 +234,11 @@ final class AppModel {
     }
 
     var activeProviderSnapshot: ProviderUsageSnapshot {
+        let snapshot = selectedProviderSnapshot
+        return selectedProvider.hasUnitChoice ? snapshot.counting(usageUnit(for: selectedProvider)) : snapshot
+    }
+
+    private var selectedProviderSnapshot: ProviderUsageSnapshot {
         if let showcase = showcaseSnapshots[selectedProvider] { return showcase }
         var snapshot: ProviderUsageSnapshot
         switch selectedProvider {
@@ -280,8 +288,8 @@ final class AppModel {
             // All-time lives here now; the detail page belongs to the week chart + sessions,
             // and "tokens today" is redundant with the chart's highlighted today bar.
             UsageStatMetric(id: "all-time", label: "all-time · local",
-                            value: lifetime.tokens == 0 ? "—" : Fmt.usd(lifetime.cost),
-                            subtitle: lifetime.tokens == 0 ? nil : Fmt.tokens(lifetime.tokens)),
+                            value: claudeAllTimeTokens == 0 ? "—" : Fmt.usd(claudeAllTimeCost),
+                            subtitle: claudeAllTimeTokens == 0 ? nil : Fmt.tokens(claudeAllTimeTokens)),
         ]
         if fableUsage == nil {
             stats.insert(
@@ -312,10 +320,10 @@ final class AppModel {
             stats: stats,
             todayCost: snapshot.isEmpty ? nil : snapshot.costToday,
             todayTokens: snapshot.isEmpty ? nil : snapshot.tokensToday,
-            lifetimeCost: lifetime.tokens == 0 ? nil : lifetime.cost,
-            lifetimeTokens: lifetime.tokens == 0 ? nil : lifetime.tokens,
+            lifetimeCost: claudeAllTimeTokens == 0 ? nil : claudeAllTimeCost,
+            lifetimeTokens: claudeAllTimeTokens == 0 ? nil : claudeAllTimeTokens,
             dailySeries: claudeDailySeries,
-            chartTitle: "last 7 days · local",
+            chartSource: "local",
             chartOnDetailPage: true,
             sessionsTitle: "active sessions",
             sessions: currentSessions,
@@ -333,6 +341,7 @@ final class AppModel {
 
     private var claudeProblem: String? {
         if let statusFeedProblem { return statusFeedProblem }
+        if let claudeDaysProblem { return claudeDaysProblem }
         guard let claudeFetchError else { return nil }
         let fetchedAt = limits?.fetchedAt ?? .distantPast
         guard Date().timeIntervalSince(fetchedAt) > staleAfter else { return nil }
@@ -353,7 +362,8 @@ final class AppModel {
         // Stale-while-revalidate: paint the last good snapshots immediately on frame 1 while
         // live refreshes run in parallel in the background.
         hydrateSnapshotCache()
-        readPlanLimits()
+        loadClaudeDays()
+        readClaudeConfigIfChanged()
         watcher = LogWatcher { [weak self] urls in
             guard let self, !self.isPaused else { return }
             Task { await self.ingest(urls) }
@@ -383,6 +393,7 @@ final class AppModel {
             let cached = await lifetimeScanner.cachedTotals()
             if self.lifetime.tokens == 0, cached.tokens > 0 {
                 self.lifetime = cached
+                self.recordClaudeDays()
                 self.refresh()
             }
         }
@@ -410,6 +421,7 @@ final class AppModel {
         Task { [lifetimeScanner] in
             let totals = await lifetimeScanner.scan()
             self.lifetime = totals
+            self.recordClaudeDays()
             self.refresh()
         }
     }
@@ -617,6 +629,22 @@ final class AppModel {
         codexIconStyle = style
         UserDefaults.standard.set(style.rawValue, forKey: "codexIconStyle")
     }
+    private(set) var activityChartMode = ActivityChartMode(persisted: UserDefaults.standard.string(forKey: "activityChart"))
+    func toggleActivityChart() {
+        setActivityChartMode(activityChartMode.toggled)
+    }
+    func setActivityChartMode(_ mode: ActivityChartMode) {
+        activityChartMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: "activityChart")
+    }
+    private(set) var usageUnits: [UsageProviderID: UsageUnit] = Dictionary(uniqueKeysWithValues: UsageProviderID.allCases.map {
+        ($0, UsageUnit(persisted: UserDefaults.standard.string(forKey: "usageUnit.\($0.rawValue)")))
+    })
+    func usageUnit(for provider: UsageProviderID) -> UsageUnit { usageUnits[provider]! }
+    func setUsageUnit(_ unit: UsageUnit, for provider: UsageProviderID) {
+        usageUnits[provider] = unit
+        UserDefaults.standard.set(unit.rawValue, forKey: "usageUnit.\(provider.rawValue)")
+    }
     func toggleAnimateIcon() {
         animateIcon.toggle()
         UserDefaults.standard.set(animateIcon, forKey: "animateIcon")
@@ -742,7 +770,9 @@ final class AppModel {
 
     private func applyAntigravitySnapshot(_ incoming: ProviderUsageSnapshot) {
         guard shouldAcceptSnapshot(incoming: incoming, current: antigravitySnapshot) else { return }
-        antigravitySnapshot = mergingPreservedLimits(incoming: incoming, current: antigravitySnapshot)
+        var merged = mergingPreservedLimits(incoming: incoming, current: antigravitySnapshot)
+        if merged.planName == nil { merged.planName = antigravitySnapshot.planName }
+        antigravitySnapshot = merged
         scheduleSnapshotCacheSave()
     }
 
@@ -892,6 +922,7 @@ final class AppModel {
     func refresh() {
         snapshot = store.snapshot(now: Date(), titles: titlesBySession)
         readStatusFeed()
+        readClaudeConfigIfChanged()
         claudeDailySeries = buildClaudeDailySeries()
     }
 
@@ -906,22 +937,44 @@ final class AppModel {
     /// The scanner aggregates whole days every ten minutes; today's bar is overridden with the
     /// live figures so it never lags. Empty until either source has something to show.
     private func buildClaudeDailySeries() -> [DailyUsagePoint] {
-        guard !lifetime.recentDays.isEmpty || !snapshot.isEmpty else { return [] }
+        let days = claudeDays?.days ?? lifetime.days
+        guard !days.isEmpty || !snapshot.isEmpty else { return [] }
         let calendar = Calendar.current
         let f = Self.isoDayFormatter
         let now = Date()
-        return (0..<7).reversed().compactMap { back in
-            // startOfDay so a bar's identity is stable across refreshes (SwiftUI diffs by date).
-            guard let raw = calendar.date(byAdding: .day, value: -back, to: now) else { return nil }
-            let day = calendar.startOfDay(for: raw)
+        return DailyUsagePoint.history(endingAt: now, calendar: calendar) { day in
             let key = f.string(from: day)
-            var tokens = lifetime.recentDays[key]?.tokens ?? 0
-            var cost = lifetime.recentDays[key]?.cost ?? 0
-            if back == 0 {
+            var tokens = days[key]?.tokens ?? 0
+            var cost = days[key]?.cost ?? 0
+            if calendar.isDate(day, inSameDayAs: now) {
                 tokens = max(tokens, snapshot.tokensToday)
                 cost = max(cost, snapshot.costToday)
             }
             return DailyUsagePoint(date: day, tokens: tokens, cost: cost)
+        }
+    }
+
+    private var claudeAllTimeTokens: Int { max(lifetime.tokens, claudeDays?.totalTokens ?? 0) }
+    private var claudeAllTimeCost: Double { max(lifetime.cost, claudeDays?.totalCost ?? 0) }
+
+    private func loadClaudeDays() {
+        do {
+            claudeDays = try ClaudeDayLedger.load(from: ClaudeDayLedger.defaultURL) ?? ClaudeDayLedger()
+            claudeDaysProblem = nil
+        } catch {
+            claudeDays = nil
+            claudeDaysProblem = "Daily history unreadable: \(error.localizedDescription)"
+        }
+    }
+
+    private func recordClaudeDays() {
+        guard var ledger = claudeDays, ledger.merge(lifetime.days) else { return }
+        claudeDays = ledger
+        do {
+            try ledger.save(to: ClaudeDayLedger.defaultURL)
+            claudeDaysProblem = nil
+        } catch {
+            claudeDaysProblem = "Daily history not saved: \(error.localizedDescription)"
         }
     }
 
@@ -939,7 +992,7 @@ final class AppModel {
         return IslandLayout.settingsDropHeight(
             providerCount: UsageProviderID.allCases.count,
             showsTransparency: glassAppearance == .liquidGlass,
-            showsIcon: selectedProvider.hasIconChoice
+            provider: selectedProvider
         )
     }
 
@@ -964,6 +1017,13 @@ final class AppModel {
     private var statusFeedIsFresh: Bool {
         guard let statusFeed else { return false }
         return statusFeed.hasLimits && statusFeed.isFresh(at: Date())
+    }
+
+    private func readClaudeConfigIfChanged() {
+        let modified = Self.mtime(configURL)
+        guard modified != claudeConfigModifiedAt else { return }
+        claudeConfigModifiedAt = modified
+        readPlanLimits()
     }
 
     /// Weekly reset fallback from ~/.claude.json (used only until the live fetch lands).

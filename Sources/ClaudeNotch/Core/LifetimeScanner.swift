@@ -41,8 +41,7 @@ actor LifetimeScanner {
         var fableTokens: Int = 0     // Fable is a separate model line, tracked on its own
         var fableCost: Double = 0
         var projects: [ProjectUsage] = []   // biggest-spending projects of all time, cost-desc
-        /// Per-day totals for the last ~7 days, keyed by local "yyyy-MM-dd" — feeds the week chart.
-        var recentDays: [String: DayTotal] = [:]
+        var days: [String: DayTotal] = [:]
         /// Spend per Claude model over the last 7 days. Cost, not tokens: it tracks what draws down
         /// the plan limits, where raw tokens are mostly cheap cache reads.
         var weekModelCost: [String: Double] = [:]
@@ -216,7 +215,6 @@ actor LifetimeScanner {
     private func mergeCache(now: Date, formatter: DateFormatter) -> Totals {
         var totals = Totals()
         var byProject: [String: ProjectSummary] = [:]
-        let recentDayKeys = Self.dayKeys(endingAt: now, count: 8, formatter: formatter)
         let weekDayKeys = Self.dayKeys(endingAt: now, count: 7, formatter: formatter)
 
         for entry in cache.values {
@@ -225,11 +223,11 @@ actor LifetimeScanner {
             totals.fableTokens += entry.fableTokens
             totals.fableCost += entry.fableCost
 
-            for (dayKey, dayTotal) in entry.days where recentDayKeys.contains(dayKey) {
-                var day = totals.recentDays[dayKey] ?? DayTotal()
+            for (dayKey, dayTotal) in entry.days {
+                var day = totals.days[dayKey] ?? DayTotal()
                 day.tokens += dayTotal.tokens
                 day.cost += dayTotal.cost
-                totals.recentDays[dayKey] = day
+                totals.days[dayKey] = day
             }
             for (dayKey, modelCosts) in entry.claudeModelCostByDay where weekDayKeys.contains(dayKey) {
                 for (model, cost) in modelCosts {

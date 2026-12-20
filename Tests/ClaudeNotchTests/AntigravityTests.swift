@@ -229,7 +229,8 @@ import Testing
         #expect(snapshot.notice == nil)
         #expect(snapshot.fetchedAt == nil)
         #expect(snapshot.lifetimeTokens == 20_553_387)
-        #expect(snapshot.dailySeries.count == 7)
+        #expect(snapshot.dailySeries.count == DailyUsagePoint.historyDays)
+        #expect(snapshot.weekSeries.count == 7)
         #expect(snapshot.dailySeries.last?.tokens == 17_491_115)
         #expect(snapshot.stats.contains { $0.id == "top-model" && $0.value == "Gemini 3.7 Flash" })
     }

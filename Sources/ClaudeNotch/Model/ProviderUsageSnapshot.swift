@@ -75,6 +75,7 @@ struct UsageStatMetric: Equatable, Sendable, Identifiable, Codable {
 /// balance) and a status dot in place of the ring.
 struct UsagePill: Equatable, Sendable, Codable {
     let text: String
+    let shortText: String
     let tint: UsageTint
 }
 
@@ -95,6 +96,16 @@ struct DailyUsagePoint: Equatable, Sendable, Identifiable, Codable {
     let tokens: Int
     var cost: Double? = nil
     var id: Date { date }
+
+    static let historyDays = 224
+
+    static func history(endingAt now: Date, calendar: Calendar = .current,
+                        point: (Date) -> DailyUsagePoint) -> [DailyUsagePoint] {
+        let today = calendar.startOfDay(for: now)
+        return (0..<historyDays).reversed().compactMap { back in
+            calendar.date(byAdding: .day, value: -back, to: today).map(point)
+        }
+    }
 }
 
 struct ProviderUsageSnapshot: Equatable, Sendable, Codable {
@@ -105,10 +116,10 @@ struct ProviderUsageSnapshot: Equatable, Sendable, Codable {
     var todayTokens: Int?
     var lifetimeCost: Double?
     var lifetimeTokens: Int?
-    /// Oldest-first, one point per calendar day (7 for a week view); empty = no daily feed, and
-    /// the pages fall back to plain tile layouts.
+    /// Oldest-first, one point per calendar day; empty = no daily feed, and the pages fall back to
+    /// plain tile layouts.
     var dailySeries: [DailyUsagePoint] = []
-    var chartTitle = "last 7 days"
+    var chartSource = "local"
     /// True = the chart belongs on the detail page (Claude: the limits page is full of limit
     /// tiles); false = it may take over the limits page (Codex: one or two windows).
     var chartOnDetailPage = false
@@ -138,8 +149,19 @@ struct ProviderUsageSnapshot: Equatable, Sendable, Codable {
     }
 
     /// Total tokens across the daily series (the chart's week), nil without a daily feed.
+    var weekSeries: [DailyUsagePoint] { Array(dailySeries.suffix(7)) }
+
+    func counting(_ unit: UsageUnit) -> ProviderUsageSnapshot {
+        guard unit == .tokens else { return self }
+        var copy = self
+        copy.todayCost = nil
+        copy.lifetimeCost = nil
+        copy.dailySeries = dailySeries.map { DailyUsagePoint(date: $0.date, tokens: $0.tokens) }
+        return copy
+    }
+
     var weekTokens: Int? {
-        dailySeries.isEmpty ? nil : dailySeries.reduce(0) { $0 + $1.tokens }
+        dailySeries.isEmpty ? nil : weekSeries.reduce(0) { $0 + $1.tokens }
     }
 
     var maximumUsage: Double {

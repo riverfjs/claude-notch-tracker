@@ -210,7 +210,7 @@ private let holidays = ChineseHolidayCalendar.empty.merging(holidayCNJSON: holid
     @Test func peakShowsAmberAndTheBalance() {
         let snapshot = DeepSeekSnapshotMapper.make(balance: balance, ledger: .init(), holidays: .empty,
                                                    now: utc("2026-09-14T02:00:00Z"), calendar: calendar)
-        #expect(snapshot.pill == UsagePill(text: "¥42.1", tint: .warn))
+        #expect(snapshot.pill == UsagePill(text: "¥42.1", shortText: "¥42", tint: .warn))
         let now = snapshot.stats.first { $0.id == "pricing-now" }
         #expect(now?.value == "Peak · 2×")
         #expect(now?.subtitle == "off-peak from 12:00")
@@ -242,5 +242,14 @@ private let holidays = ChineseHolidayCalendar.empty.merging(holidayCNJSON: holid
         #expect(Fmt.money(3.5, currency: "CNY") == "¥3.50")
         #expect(Fmt.compactMoney(42.14, currency: "CNY") == "¥42.1")
         #expect(Fmt.compactMoney(1234.5, currency: "CNY") == "¥1235")
+        #expect(Fmt.earMoney(0, currency: "CNY") == "¥0.0")
+        #expect(Fmt.earMoney(4.24, currency: "CNY") == "¥4.2")
+        #expect(Fmt.earMoney(9.96, currency: "CNY") == "¥10")
+        #expect(Fmt.earMoney(86.4, currency: "CNY") == "¥86")
+        #expect(Fmt.earMoney(864.4, currency: "CNY") == "¥864")
+        #expect(Fmt.earMoney(999.6, currency: "CNY") == "¥1.0k")
+        #expect(Fmt.earMoney(1234, currency: "CNY") == "¥1.2k")
+        #expect(Fmt.earMoney(12_345, currency: "CNY") == "¥12k")
+        #expect(Fmt.earMoney(86.4, currency: nil) == "$86")
     }
 }

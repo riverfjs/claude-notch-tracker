@@ -180,8 +180,9 @@ enum DeepSeekSnapshotMapper {
             stats: stats,
             todayCost: spentToday,
             lifetimeCost: ledger.totalSpent,
-            dailySeries: week.map { DailyUsagePoint(date: $0.date, tokens: 0, cost: $0.spent) },
-            chartTitle: "spent · observed",
+            dailySeries: ledger.lastDays(DailyUsagePoint.historyDays, endingAt: now, calendar: calendar)
+                .map { DailyUsagePoint(date: $0.date, tokens: 0, cost: $0.spent) },
+            chartSource: "observed",
             chartOnDetailPage: true,
             sessionsTitle: "top-ups · observed",
             sessions: ledger.topUps.reversed().prefix(3).map { topUp in
@@ -192,7 +193,9 @@ enum DeepSeekSnapshotMapper {
             source: "api.deepseek.com",
             fetchedAt: now,
             notice: balance.isAvailable ? nil : "Balance too low for API calls",
-            pill: UsagePill(text: Fmt.compactMoney(balance.total, currency: currency), tint: pillTint),
+            pill: UsagePill(text: Fmt.compactMoney(balance.total, currency: currency),
+                            shortText: Fmt.earMoney(balance.total, currency: currency),
+                            tint: pillTint),
             currency: currency,
             spendObservedAt: ledger.lastSpendAt
         )

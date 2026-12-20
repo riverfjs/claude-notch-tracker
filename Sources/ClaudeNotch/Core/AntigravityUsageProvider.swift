@@ -13,6 +13,11 @@ actor AntigravityUsageProvider {
     /// are still read while this is in effect, so the panel keeps its chart, tiles and sessions.
     private var cliBackoffUntil: Date?
     private let cliBackoff: TimeInterval = 600
+    private var plan: String?
+    private var planReadAt: Date?
+    private var planFailedAt: Date?
+    private let planInterval: TimeInterval = 6 * 3600
+    private let planRetry: TimeInterval = 3600
     /// The CLI call blocks on a subprocess for seconds at a time and the store blocks on SQLite,
     /// so neither may run on the cooperative pool where actors live.
     private static let queue = DispatchQueue(label: "antigravity-usage", qos: .utility)
@@ -61,7 +66,59 @@ actor AntigravityUsageProvider {
         if !skipCLI {
             cliBackoffUntil = snapshot.limits.isEmpty ? Date().addingTimeInterval(cliBackoff) : nil
         }
-        return snapshot
+        var result = snapshot
+        if !snapshot.limits.isEmpty, planIsDue(force: force, now: Date()) {
+            await readPlan()
+        }
+        result.planName = plan
+        return result
+    }
+
+    private func planIsDue(force: Bool, now: Date) -> Bool {
+        if force { return true }
+        if let planFailedAt, now.timeIntervalSince(planFailedAt) < planRetry { return false }
+        guard let planReadAt else { return true }
+        return now.timeIntervalSince(planReadAt) >= planInterval
+    }
+
+    private func readPlan() async {
+        do {
+            plan = try await Self.currentPlan()
+            planReadAt = Date()
+            planFailedAt = nil
+        } catch {
+            planFailedAt = Date()
+        }
+    }
+
+    private static func currentPlan() async throws -> String {
+        if let server = await onQueue({ AntigravityUserStatus.runningServer() }) {
+            return try await AntigravityUserStatus.planName(from: server)
+        }
+        guard let executable = AntigravityPaths.executable() else {
+            throw AntigravityProviderError.executableNotFound
+        }
+        let server = try await onQueueThrowing { try AntigravityUserStatus.startSharedServer(executable: executable) }
+        let outcome: Result<String, Error>
+        do {
+            outcome = .success(try await AntigravityUserStatus.planName(from: server))
+        } catch {
+            outcome = .failure(error)
+        }
+        try await onQueueThrowing { try AntigravityUserStatus.stopSharedServer(executable: executable) }
+        return try outcome.get()
+    }
+
+    private static func onQueueThrowing<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    private static func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: work()) }
+        }
     }
 }
 
@@ -261,7 +318,7 @@ enum AntigravitySnapshotMapper {
         let groups = quota?.command?.data?.groups ?? []
         let ordered = order(groups, preferring: activeModel)
         let limits = makeLimits(ordered)
-        let series = weekSeries(stats, now: now)
+        let series = dailyHistory(stats, now: now)
         let todayTokens = stats.isEmpty ? nil : stats.tokens(on: now)
 
         var stat: [UsageStatMetric] = []
@@ -309,7 +366,7 @@ enum AntigravitySnapshotMapper {
             todayTokens: todayTokens,
             lifetimeTokens: stats.isEmpty ? nil : stats.totalTokens,
             dailySeries: series,
-            chartTitle: "last 7 days · local",
+            chartSource: "local",
             // Four quota rings already fill the limits page, so the chart lives on the detail
             // page as it does for Claude.
             chartOnDetailPage: true,
@@ -419,13 +476,10 @@ enum AntigravitySnapshotMapper {
     }
 
     /// The last seven calendar days, oldest first, zero-filled.
-    private static func weekSeries(_ stats: AntigravityLocalStats, now: Date) -> [DailyUsagePoint] {
+    private static func dailyHistory(_ stats: AntigravityLocalStats, now: Date) -> [DailyUsagePoint] {
         guard !stats.isEmpty else { return [] }
-        let calendar = Calendar.current
-        return (0..<7).reversed().compactMap { back in
-            guard let raw = calendar.date(byAdding: .day, value: -back, to: now) else { return nil }
-            let day = calendar.startOfDay(for: raw)
-            return DailyUsagePoint(date: day, tokens: stats.tokensByDay[day] ?? 0)
+        return DailyUsagePoint.history(endingAt: now) { day in
+            DailyUsagePoint(date: day, tokens: stats.tokensByDay[day] ?? 0)
         }
     }
 

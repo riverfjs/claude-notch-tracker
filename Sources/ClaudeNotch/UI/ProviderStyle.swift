@@ -18,6 +18,10 @@ extension UsageProviderID {
     var hasIconChoice: Bool {
         self == .claude || self == .codex
     }
+
+    var hasUnitChoice: Bool {
+        self == .claude || self == .opencodeGo
+    }
 }
 
 @MainActor

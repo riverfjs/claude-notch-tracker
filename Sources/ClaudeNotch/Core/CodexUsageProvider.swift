@@ -124,7 +124,7 @@ enum CodexSnapshotMapper {
         now: Date
     ) -> ProviderUsageSnapshot {
         let limits = rateLimits.map(makeLimits) ?? []
-        let series = weekSeries(usage, now: now)
+        let series = dailyHistory(usage, now: now)
         let todayTokens = usage.flatMap { usage in
             usage.dailyUsageBuckets?.first(where: { $0.startDate == dayString(now) })?.tokens
         }
@@ -147,7 +147,7 @@ enum CodexSnapshotMapper {
         }
         // The account feed often posts today's bucket late; yesterday is the freshest number
         // that's reliably there, so it fills the slot until today's figure exists.
-        if series.count == 7, let yesterday = series.dropLast().last, yesterday.tokens > 0 {
+        if series.count >= 2, let yesterday = series.dropLast().last, yesterday.tokens > 0 {
             stats.append(.init(id: "tokens-yesterday", label: "yesterday · account",
                                value: Fmt.tokens(yesterday.tokens), subtitle: nil))
         }
@@ -198,7 +198,7 @@ enum CodexSnapshotMapper {
             todayTokens: todayTokens,
             lifetimeTokens: lifetimeTokens,
             dailySeries: series,
-            chartTitle: "last 7 days · account",
+            chartSource: "account",
             sessionsTitle: "recent tasks",
             sessions: sessions,
             planName: planName,
@@ -355,18 +355,11 @@ enum CodexSnapshotMapper {
         "Codex " + raw.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
-    /// The last seven calendar days (oldest first, ending today), zero-filled from the account's
-    /// daily buckets. Empty when the account provides no daily feed at all (e.g. API-key auth),
-    /// which tells the UI to fall back to the plain tile grid.
-    private static func weekSeries(_ usage: CodexAccountUsageResponse?, now: Date) -> [DailyUsagePoint] {
+    private static func dailyHistory(_ usage: CodexAccountUsageResponse?, now: Date) -> [DailyUsagePoint] {
         guard let buckets = usage?.dailyUsageBuckets, !buckets.isEmpty else { return [] }
         let byDay = Dictionary(buckets.map { ($0.startDate, $0.tokens) }, uniquingKeysWith: +)
-        let calendar = Calendar.current
-        return (0..<7).reversed().compactMap { back in
-            // startOfDay so a bar's identity is stable across refreshes (SwiftUI diffs by date).
-            guard let raw = calendar.date(byAdding: .day, value: -back, to: now) else { return nil }
-            let day = calendar.startOfDay(for: raw)
-            return DailyUsagePoint(date: day, tokens: byDay[dayString(day)] ?? 0)
+        return DailyUsagePoint.history(endingAt: now) { day in
+            DailyUsagePoint(date: day, tokens: byDay[dayString(day)] ?? 0)
         }
     }
 
