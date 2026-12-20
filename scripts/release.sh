@@ -82,7 +82,7 @@ cat >"$APPCAST" <<XML
 XML
 xmllint --noout "$APPCAST"
 
-echo "▸ Uploading $TAG to $REPO…"
+echo "▸ Uploading ${TAG} to ${REPO}…"
 gh release create "$TAG" "$ZIP" "$APPCAST" -R "$REPO" --verify-tag --title "$VERSION" \
   --notes "$NOTES${INSTALL_NOTE:+
 
