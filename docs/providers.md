@@ -46,13 +46,20 @@ Claude Code hands its own `rate_limits` to the status line command, and the scri
 - `five_hour` and `seven_day`: `used_percentage` (0–100) and `resets_at` (Unix seconds);
 - `model_scoped`: Claude Code's per-model windows, `display_name`, `utilization` (0–100) and
   `resets_at` (ISO 8601); the entry named Fable is the Fable weekly limit;
-- `updated_at` (Unix seconds), plus `rate_remaining` and `ctx_remaining` for older readers.
+- `updated_at` (Unix seconds): when the session received these limits, plus `rate_remaining` and
+  `ctx_remaining` for older readers.
 
-A file updated in the last 180 s replaces the limits; credits and extra-usage spend still come from
-the last API reading. While the file stays fresh the API is called at most every 10 minutes (an
-attempt counts, whatever it returns), only for those extras. A manual refresh within 90 s of the
-last write reads the file and makes no request. Without the file, or once it goes stale, the API
-is polled every minute as before. An unreadable file becomes the provider's `problem`.
+Every open session runs the status line on a timer, and a session's `rate_limits` change only when
+it gets an API response, so an idle session keeps handing over old figures. The script therefore
+remembers, per session, when `rate_limits` or `cost.total_api_duration_ms` last changed, uses that
+as `updated_at`, and writes the file only when it is later than the one already there.
+
+Limits received in the last 180 s replace the ones on screen; credits and extra-usage spend still
+come from the last API reading. While they stay that fresh the API is called at most every 10
+minutes (an attempt counts, whatever it returns), only for those extras. A manual refresh within
+90 s of `updated_at` reads the file and makes no request. Without the file, or once its limits are
+older than 180 s, the API is polled every minute. An unreadable file becomes the provider's
+`problem`.
 
 Every failed read carries its reason: rate limited, offline, no sign-in found, an expired Claude
 Code login, or the HTTP status the server refused with. The reason becomes the manual refresh
